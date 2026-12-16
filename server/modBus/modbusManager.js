@@ -18,7 +18,7 @@ const fs = require('fs');
 const ModbusMasterManager = require('./modbusMaster');
 const ModbusSlaveServer = require('./modbusSlave');
 const logger = require('../services/logger.js');
-const dotenv = require('dotenv'); 
+require('../services/env');
 const role = (process.env.MODBUS_ROLE || 'slave').toLowerCase();
 
 class ModbusManager {

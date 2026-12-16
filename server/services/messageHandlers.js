@@ -1,56 +1,63 @@
 // services/messageHandlers.js
 'use strict';
 
-const dotenv = require('dotenv');
-dotenv.config({ path: './conf.env' });
-
 const logger    = require('./logger.js');
 const userStore = require('./userStore.js');
 const auth      = require('./auth');
-const cfg       = require('./authConfig');
 const wsManager = require('../classes/wsManager');
+const { assertSafeKeys, checkSetpointValue } = require('./validate');
 
 const {
-  writeFileSafely,
   readFileSafely,
+  updateConfig,
   saveNamedConfig,
   namedConfigExists,
 } = require('./configStore');
 
-const { nodeRedClients } = require('./clientsStore');
+// post-запросы, которые меняют только данные сервера и не должны
+// пересылаться другим клиентам (NodeRED, другие вкладки).
+const LOCAL_ONLY_POST = new Set([
+  'createUser',
+  'linkUserToDataSource',
+  'userConfigRequest',
+  'userConfigEdit',
+  'wsConnect',
+]);
 
 // ── Утилиты ─────────────────────────────────────────────────────────────
 function getClientIP(clientId) {
-  try {
-    const conn = wsManager.VUE_connections?.get?.(clientId);
-    return conn?.meta?.remoteAddress?.split(':')[0] || 'unknown';
-  } catch {
-    return 'unknown';
-  }
+  const conn = wsManager.VUE_connections?.get?.(clientId);
+  return conn?.meta?.ip || 'unknown';
 }
 
 function getValue(value) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-// ── Вспомогательные функции конфигов ────────────────────────────────────
-async function addConfigItem(dID, configName, room, param, item) {
-  const { data, filePath } = await readFileSafely(dID, configName);
-  if (!data[room])        data[room] = {};
-  if (!data[room][param]) data[room][param] = [];
+const nowRu = () => new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });
+
+// Свойство объекта, только собственное (не из прототипа).
+const own = (obj, key) =>
+  (obj && Object.prototype.hasOwnProperty.call(obj, key)) ? obj[key] : undefined;
+
+// ── Операции над списками в schedules / notifications / statistics ─────
+function addItem(data, room, param, item) {
+  assertSafeKeys({ room, param });
+  if (!room || !param) throw new Error('Отсутствуют room/param');
+  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Отсутствует configData');
+  if (!own(data, room)) data[room] = {};
+  if (!Array.isArray(own(data[room], param))) data[room][param] = [];
   data[room][param].push({ ...item });
-  return { data, filePath };
 }
 
-async function deleteConfigItems(dID, configName, room, param, Ids) {
-  const { data, filePath } = await readFileSafely(dID, configName);
-  if (!data[room])        throw new Error(`Комната ${room} не найдена`);
-  if (!data[room][param]) throw new Error(`Параметр ${param} не найден в комнате ${room}`);
+function deleteItems(data, room, param, Ids) {
+  assertSafeKeys({ room, param });
+  if (!own(data, room)) throw new Error(`Комната ${room} не найдена`);
+  const current = own(data[room], param);
+  if (!Array.isArray(current)) throw new Error(`Параметр ${param} не найден в комнате ${room}`);
 
-  const current      = data[room][param];
-  const filtered     = current.filter(item => !(item.id !== undefined && Ids.includes(item.id)));
+  const filtered = current.filter(item => !(item.id !== undefined && Ids.includes(item.id)));
   const removedCount = current.length - filtered.length;
-
   if (removedCount > 0) {
     data[room][param] = filtered;
     if (filtered.length === 0) {
@@ -58,34 +65,26 @@ async function deleteConfigItems(dID, configName, room, param, Ids) {
       if (Object.keys(data[room]).length === 0) delete data[room];
     }
   }
-  return { data, filePath, removedCount };
+  return removedCount;
 }
 
-async function updateConfigItem(dID, configName, room, param, { id, value_name, value, updated, value_type }) {
-  const { data, filePath } = await readFileSafely(dID, configName);
-  if (!data[room]?.[param]) throw new Error(`Параметр ${param} отсутствует в комнате ${room}`);
+function updateItem(data, room, param, { id, value_name, value, updated, value_type }) {
+  assertSafeKeys({ room, param, value_name });
+  if (!value_name) throw new Error('Отсутствует value_name');
+  const list = own(own(data, room), param);
+  if (!Array.isArray(list)) throw new Error(`Параметр ${param} отсутствует в комнате ${room}`);
 
-  const index = data[room][param].findIndex(s => s.id === id);
-  if (index === -1) throw new Error(`Элемент с ID ${id} не найден`);
+  const item = list.find(s => s.id === id);
+  if (!item) throw new Error(`Элемент с ID ${id} не найден`);
 
-  data[room][param][index][value_name] = value;
-  data[room][param][index].updatedAt   = updated;
-  if (value_type !== undefined) data[room][param][index].value_type = value_type;
-  return { data, filePath };
+  item[value_name] = value;
+  item.updatedAt = updated;
+  if (value_type !== undefined) item.value_type = value_type;
 }
 
-function buildFileResponse(data, filePath, responseType, responseRequest) {
-  return {
-    fileUpdateNeeded: true,
-    filePath,
-    dataToWrite: JSON.stringify(data, null, 2),
-    responseType,
-    responseRequest,
-    responsePayload: data,
-  };
-}
-
-// ── NodeRED → сервер (без auth, доверенный канал) ───────────────────────
+// ── NodeRED / Modbus → сервер ──────────────────────────────────────────
+// Канал NodeRED доверенный (см. rules.md), но имена ключей и dID
+// всё равно проверяются: от них зависят путь к файлу и структура объекта.
 async function handlePostNodeRED(clientId, message) {
   const { name, request, payload = {} } = message;
 
@@ -99,27 +98,27 @@ async function handlePostNodeRED(clientId, message) {
   if (!room || !item_name || item_value === undefined) {
     throw new Error(`Missing required fields: room=${room}, item_name=${item_name}, item_value=${item_value}`);
   }
+  assertSafeKeys({ room, request, item_name });
 
-  const { data, filePath } = await readFileSafely(name, 'config');
-
-  if (!data[room]) {
-    data[room] = {
-      id: Object.keys(data).filter(k => k.startsWith('room')).length,
-      title: title || `Комната-${room}`,
-      group: group || '',
+  const { filePath } = await updateConfig(name, 'config', (data) => {
+    if (!own(data, room)) {
+      data[room] = {
+        id: Object.keys(data).filter(k => k.startsWith('room')).length,
+        title: title || `Комната-${room}`,
+        group: group || '',
+      };
+    }
+    if (!own(data[room], request)) {
+      data[room][request] = {};
+      logger.logInfoMessage(`[messageHandlers] - handlePostNodeRED - новый объект ${request} в ${room}`);
+    }
+    data[room][request][item_name] = {
+      value: item_value,
+      type: item_type,
+      lastUpdate: nowRu(),
     };
-  }
-  if (!data[room][request]) {
-    data[room][request] = {};
-    logger.logInfoMessage(`[messageHandlers] - handlePostNodeRED - новый объект ${request} в ${room}`);
-  }
-  data[room][request][item_name] = {
-    value: item_value,
-    type: item_type,
-    lastUpdate: new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }),
-  };
+  });
 
-  await writeFileSafely(filePath, JSON.stringify(data, null, 2));
   logger.logDevMessage(`[messageHandlers] - handlePostNodeRED - сохранено ${filePath}`);
   return 'ok';
 }
@@ -201,76 +200,54 @@ const handleAuth = async (clientId, data) => {
 };
 
 // ── GET ─────────────────────────────────────────────────────────────────
+const GET_CONFIGS = new Set(['config', 'schedules', 'notifications', 'statistics']);
+
 const handleGet = async (clientId, data) => {
   const dID = data.name;
-
-  const sendError = (request, message, extra = {}) =>
-    wsManager.sendToConnection('VUE_connections', clientId, 'error', request, dID, { message, ...extra });
-
-  const sendResponse = (request, payload) =>
-    wsManager.sendToConnection('VUE_connections', clientId, 'response', request, dID, payload);
+  const request = data?.request;
 
   try {
-    switch (data?.request) {
-      case 'config': {
-        const configData = await readFileSafely(dID, 'config');
-        sendResponse('config', configData.data);
-        break;
-      }
-      case 'schedules': {
-        const schedulesData = await readFileSafely(dID, 'schedules');
-        sendResponse('schedules', schedulesData.data);
-        break;
-      }
-      case 'notifications': {
-        const notificationsData = await readFileSafely(dID, 'notifications');
-        sendResponse('notifications', notificationsData.data);
-        break;
-      }
-      case 'statistics': {
-        const statisticsData = await readFileSafely(dID, 'statistics');
-        sendResponse('statistics', statisticsData.data);
-        break;
-      }
-      default:
-        break;
-    }
+    if (!GET_CONFIGS.has(request)) return;
+    const { data: configData } = await readFileSafely(dID, request);
+    wsManager.sendToConnection('VUE_connections', clientId, 'response', request, dID, configData);
   } catch (error) {
-    logger.logErrorMessage(`[messageHandlers] - handleGet(${data?.request}): ${error.message}`);
-    sendError(`${data?.request}Error`, error.message, { code: error.code || 'config_read_error' });
+    logger.logErrorMessage(`[messageHandlers] - handleGet(${request}): ${error.message}`);
+    wsManager.sendToConnection('VUE_connections', clientId, 'error', `${request}Error`, dID, {
+      message: error.message,
+      code: error.code || 'config_read_error',
+    });
   }
 };
 
 // ── POST ────────────────────────────────────────────────────────────────
+// Возвращает { ok, forward }:
+//   ok      — запрос выполнен без ошибок;
+//   forward — сообщение можно пересылать другим клиентам этого dID (NodeRED и др.).
 const handlePost = async (clientId, data) => {
-  logger.logDevMessage(`[messageHandlers] - handlePost - request: ${data.request}`);
+  const request = data?.request;
+  logger.logDevMessage(`[messageHandlers] - handlePost - request: ${request}`);
 
-  const dID    = data.name;
-  const pay    = data.payload || {};
-  const room   = pay.room;
-  const key    = pay.key;
-  const param  = pay.param;
-  const value  = pay.value;
-  const value_name = pay.value_name;
-  const id     = pay.id;
-  const value_type = pay.value_type;
-  const updated = pay.updated;
-  const item_name = pay.item_name;
+  const dID = data.name;
+  const pay = data.payload || {};
+  const { room, key, param, value, value_name, id, value_type, updated, item_name } = pay;
 
-  let fileUpdateNeeded = false;
-  let filePath         = '';
-  let dataToWrite      = null;
-  let responseType     = '';
-  let responseRequest  = '';
-  let responsePayload  = null;
+  const sendError = (req, message, extra = {}) =>
+    wsManager.sendToConnection('VUE_connections', clientId, 'error', req, dID, { message, ...extra });
 
-  const sendError = (request, message, extra = {}) =>
-    wsManager.sendToConnection('VUE_connections', clientId, 'error', request, dID, { message, ...extra });
+  const sendResponse = (req, payload) =>
+    wsManager.sendToConnection('VUE_connections', clientId, 'response', req, dID, payload);
 
-  const sendResponse = (request, payload) =>
-    wsManager.sendToConnection('VUE_connections', clientId, 'response', request, dID, payload);
+  const forward = !LOCAL_ONLY_POST.has(request);
+  const ok = () => ({ ok: true, forward });
+  const fail = () => ({ ok: false, forward: false });
 
-  switch (data?.request) {
+  // Изменение файла + ответ клиенту полным содержимым файла.
+  const updateAndRespond = async (configName, mutator) => {
+    const { data: updatedData } = await updateConfig(dID, configName, mutator);
+    sendResponse(configName, updatedData);
+  };
+
+  switch (request) {
     // ── Пользователи ────────────────────────────────────────────────────
     case 'createUser': {
       try {
@@ -280,11 +257,12 @@ const handlePost = async (clientId, data) => {
         }
         const res = await userStore.registerUser(username, password, permissionLevel, dataSource, dataSource);
         sendResponse('createUserSuccess', { user: res.user, userCreated: res.userCreated });
+        return ok();
       } catch (e) {
         logger.logErrorMessage(`[messageHandlers] - createUser: ${e.message}`);
         sendError('createUserError', e.message, { code: e.code || 'CREATE_USER_ERROR' });
+        return fail();
       }
-      break;
     }
 
     case 'linkUserToDataSource': {
@@ -299,248 +277,159 @@ const handlePost = async (clientId, data) => {
           userId,
           dataSourceId,
         });
+        return ok();
       } catch (e) {
         sendError('linkUserToDataSourceError', e.message, { code: 'LINK_ERROR' });
+        return fail();
       }
-      break;
     }
 
     case 'wsConnect':
-      break;
+    case 'sensors':
+      return ok();
 
     // ── Setpoints / System ──────────────────────────────────────────────
     case 'setpoints': {
       try {
         const setpointKey = pay.setKey || ('s' + key);
-        const { data: cfgData, filePath: cfgPath } = await readFileSafely(dID, 'config');
-
-        // if (cfgData[room]?.setpoints) {
-        //   cfgData[room].setpoints[setpointKey] = {
-        //     value,
-        //     type: (typeof value === 'boolean') ? 'bool' : 'num',
-        //     lastUpdate: new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }),
-        //   };
-        // }
-        if (cfgData[room]?.setpoints) {
-          cfgData[room].setpoints[setpointKey] = {
-            ...cfgData[room].setpoints[setpointKey],   // сохранить limits/type/прочее
-            value,
-            type: (typeof value === 'boolean') ? 'bool' : 'num',
-            lastUpdate: new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }),
+        assertSafeKeys({ room, setpointKey });
+        await updateAndRespond('config', (cfgData) => {
+          const check = checkSetpointValue(cfgData, key, value);
+          if (!check.ok) {
+            const e = new Error(check.message);
+            e.code = check.code;
+            throw e;
+          }
+          const setpoints = own(own(cfgData, room), 'setpoints');
+          if (!setpoints) return { skipWrite: true };
+          setpoints[setpointKey] = {
+            ...own(setpoints, setpointKey),   // сохранить limits/type/прочее
+            value: check.value,
+            type: (typeof check.value === 'boolean') ? 'bool' : 'num',
+            lastUpdate: nowRu(),
           };
-        }
-
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'config'));
+        });
+        return ok();
       } catch (error) {
-        sendError('setpointError', error.message);
+        sendError('setpointError', error.message, { code: error.code || 'SETPOINT_ERROR' });
+        return fail();
       }
-      break;
     }
 
     case 'system': {
       try {
-        const { data: cfgData, filePath: cfgPath } = await readFileSafely(dID, 'config');
-        if (cfgData[room]?.system) {
-          cfgData[room].system[item_name] = {
+        assertSafeKeys({ room, item_name });
+        await updateAndRespond('config', (cfgData) => {
+          const system = own(own(cfgData, room), 'system');
+          if (!system || !item_name) return { skipWrite: true };
+          system[item_name] = {
             value,
-            type: value_type ?? cfgData[room].system[item_name]?.type ?? 'xStatus',
-            lastUpdate: new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }),
+            type: value_type ?? own(system, item_name)?.type ?? 'xStatus',
+            lastUpdate: nowRu(),
           };
-        }
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'config'));
+        });
+        return ok();
       } catch (error) {
-        sendError('systemWriteError', error.message);
+        sendError('systemWriteError', error.message, { code: error.code || 'SYSTEM_ERROR' });
+        return fail();
       }
-      break;
     }
 
-    // ── Schedules ───────────────────────────────────────────────────────
-    case 'addschedules': {
-      try {
-        const { data: cfgData, filePath: cfgPath } =
-          await addConfigItem(dID, 'schedules', room, param, pay.configData);
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'schedules'));
-      } catch (e) { sendError('addScheduleError', e.message); }
-      break;
-    }
-
-    case 'delschedules': {
-      try {
-        const { Ids } = pay;
-        if (!room || !param || !Array.isArray(Ids)) throw new Error('Отсутствуют room/param/Ids');
-        const { data: cfgData, filePath: cfgPath, removedCount } =
-          await deleteConfigItems(dID, 'schedules', room, param, Ids);
-        if (removedCount === 0) {
-          sendResponse('delScheduleNoMatch', { message: 'Не найдено', room, param, Ids, removedCount: 0 });
-          break;
-        }
-        sendResponse('delScheduleSuccess', { message: `Удалено ${removedCount}`, room, param, Ids, removedCount });
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'schedules'));
-      } catch (e) { sendError('delScheduleError', e.message, { code: 'DEL_SCHEDULE_ERROR' }); }
-      break;
-    }
-
-    case 'updateschedules': {
-      try {
-        const { data: cfgData, filePath: cfgPath } =
-          await updateConfigItem(dID, 'schedules', room, param, { id, value_name, value, updated, value_type });
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'schedules'));
-      } catch (e) { sendError('updateScheduleError', e.message); }
-      break;
-    }
-
-    // ── Notifications ───────────────────────────────────────────────────
-    case 'addnotifications': {
-      try {
-        const { data: cfgData, filePath: cfgPath } =
-          await addConfigItem(dID, 'notifications', room, param, pay.configData);
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'notifications'));
-      } catch (e) { sendError('addNotificationsError', e.message); }
-      break;
-    }
-
-    case 'delnotifications': {
-      try {
-        const { Ids } = pay;
-        if (!room || !param || !Array.isArray(Ids)) throw new Error('Отсутствуют room/param/Ids');
-        const { data: cfgData, filePath: cfgPath, removedCount } =
-          await deleteConfigItems(dID, 'notifications', room, param, Ids);
-        if (removedCount === 0) {
-          sendResponse('delNotificationsNoMatch', { message: 'Не найдено', room, param, Ids, removedCount: 0 });
-          break;
-        }
-        sendResponse('delNotificationsSuccess', { message: `Удалено ${removedCount}`, room, param, Ids, removedCount });
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'notifications'));
-      } catch (e) { sendError('delNotificationsError', e.message, { code: 'DEL_NOTIFICATIONS_ERROR' }); }
-      break;
-    }
-
-    case 'updatenotifications': {
-      try {
-        const { data: cfgData, filePath: cfgPath } =
-          await updateConfigItem(dID, 'notifications', room, param, { id, value_name, value, updated });
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'notifications'));
-      } catch (e) { sendError('updateNotificationsError', e.message); }
-      break;
-    }
-
-    // ── Statistics ──────────────────────────────────────────────────────
+    // ── Schedules / Notifications / Statistics ──────────────────────────
+    case 'addschedules':
+    case 'addnotifications':
     case 'addstatistics': {
+      const configName = request.slice(3);
+      const errName = { schedules: 'addScheduleError', notifications: 'addNotificationsError', statistics: 'addStatisticsError' }[configName];
       try {
-        const { room: r, param: p, configData } = pay;
-        if (!r || !p || !configData) throw new Error('Отсутствуют room/param/configData');
-        const { data: cfgData, filePath: cfgPath } = await addConfigItem(dID, 'statistics', r, p, configData);
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'statistics'));
-      } catch (e) { sendError('addStatisticsError', e.message); }
-      break;
+        await updateAndRespond(configName, (d) => addItem(d, room, param, pay.configData));
+        return ok();
+      } catch (e) {
+        sendError(errName, e.message, { code: e.code });
+        return fail();
+      }
     }
 
+    case 'delschedules':
+    case 'delnotifications':
     case 'delstatistics': {
+      const configName = request.slice(3);
+      const prefix = { schedules: 'delSchedule', notifications: 'delNotifications', statistics: 'delStatistics' }[configName];
       try {
         const { Ids } = pay;
         if (!room || !param || !Array.isArray(Ids)) throw new Error('Отсутствуют room/param/Ids');
-        const { data: cfgData, filePath: cfgPath, removedCount } =
-          await deleteConfigItems(dID, 'statistics', room, param, Ids);
+        let removedCount = 0;
+        const { data: updatedData } = await updateConfig(dID, configName, (d) => {
+          removedCount = deleteItems(d, room, param, Ids);
+          if (removedCount === 0) return { skipWrite: true };
+        });
         if (removedCount === 0) {
-          sendResponse('delStatisticsNoMatch', { message: 'Не найдено', room, param, Ids, removedCount: 0 });
-          break;
+          sendResponse(`${prefix}NoMatch`, { message: 'Не найдено', room, param, Ids, removedCount: 0 });
+          return ok();
         }
-        sendResponse('delStatisticsSuccess', { message: `Удалено ${removedCount}`, room, param, Ids, removedCount });
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'statistics'));
-      } catch (e) { sendError('delStatisticsError', e.message, { code: 'DEL_STATISTIC_ERROR' }); }
-      break;
+        sendResponse(`${prefix}Success`, { message: `Удалено ${removedCount}`, room, param, Ids, removedCount });
+        sendResponse(configName, updatedData);
+        return ok();
+      } catch (e) {
+        sendError(`${prefix}Error`, e.message, { code: e.code || `${prefix.toUpperCase()}_ERROR` });
+        return fail();
+      }
     }
 
+    case 'updateschedules':
+    case 'updatenotifications':
     case 'updatestatistics': {
+      const configName = request.slice(6);
+      const errName = { schedules: 'updateScheduleError', notifications: 'updateNotificationsError', statistics: 'updateStatisticsError' }[configName];
       try {
-        const { data: cfgData, filePath: cfgPath } =
-          await updateConfigItem(dID, 'statistics', room, param, { id, value_name, value, updated });
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'statistics'));
-      } catch (e) { sendError('updateStatisticsError', e.message); }
-      break;
+        const fields = { id, value_name, value, updated };
+        if (configName === 'schedules') fields.value_type = value_type;
+        await updateAndRespond(configName, (d) => updateItem(d, room, param, fields));
+        return ok();
+      } catch (e) {
+        sendError(errName, e.message, { code: e.code });
+        return fail();
+      }
     }
-
-    case 'sensors':
-      break;
 
     default:
-      break;
-  }
-
-  // ── Централизованная запись и ответ ────────────────────────────────────
-  if (fileUpdateNeeded && filePath && dataToWrite) {
-    try {
-      await writeFileSafely(filePath, dataToWrite);
-      logger.logDevMessage(`[messageHandlers] - файл ${filePath} обновлён`);
-      if (responseType && responseRequest && responsePayload) {
-        sendResponse(responseRequest, responsePayload);
-      }
-    } catch (err) {
-      logger.logErrorMessage(`[messageHandlers] - запись ${filePath}: ${err.message}`);
-      sendError('fileWriteError', `Не удалось сохранить: ${err.message}`);
-    }
+      return ok();
   }
 };
 
 // ── Response (от NodeRED) ───────────────────────────────────────────────
 const handleResponse = async (clientId, data) => {
-  switch (data?.request) {
-    case 'config': {
-      try {
-        if (!data.payload) break;
-        const dID        = data.name;
-        const configName = Object.keys(data.payload)[0];
-        const configData = data.payload[configName];
-        if (!dID || !configName) throw new Error('handleResponse: нет dID или имени конфига');
+  if (data?.request !== 'config' || !data.payload) return;
+  try {
+    const dID        = data.name;
+    const configName = Object.keys(data.payload)[0];
+    const configData = data.payload[configName];
+    if (!dID || !configName) throw new Error('handleResponse: нет dID или имени конфига');
 
-        const { exists, filePath } = await namedConfigExists(dID, configName);
-        if (exists) {
-          wsManager.sendToConnection('nRED_connections', clientId, 'response', 'configExists', dID, {
-            config: configName, exists: true, filePath,
-          });
-          break;
-        }
-        await saveNamedConfig(dID, configName, configData);
-        wsManager.sendToConnection('nRED_connections', clientId, 'response', 'configSaved', dID, {
-          config: configName, filePath,
-        });
-      } catch (error) {
-        logger.logErrorMessage(`[messageHandlers] - handleResponse: ${error.message}`);
-        wsManager.sendToConnection('nRED_connections', clientId, 'error', 'configError', data.name, {
-          message: error.message, code: error.code || 'FILE_ERROR',
-        });
-      }
-      break;
+    const { exists, filePath } = await namedConfigExists(dID, configName);
+    if (exists) {
+      wsManager.sendToConnection('nRED_connections', clientId, 'response', 'configExists', dID, {
+        config: configName, exists: true, filePath,
+      });
+      return;
     }
-    default: break;
+    await saveNamedConfig(dID, configName, configData);
+    wsManager.sendToConnection('nRED_connections', clientId, 'response', 'configSaved', dID, {
+      config: configName, filePath,
+    });
+  } catch (error) {
+    logger.logErrorMessage(`[messageHandlers] - handleResponse: ${error.message}`);
+    wsManager.sendToConnection('nRED_connections', clientId, 'error', 'configError', data.name, {
+      message: error.message, code: error.code || 'FILE_ERROR',
+    });
   }
 };
 
-// ── Заглушки ────────────────────────────────────────────────────────────
-const handleSet   = async (clientId, data) => {
-  logger.logDevMessage('[messageHandlers] - handleSet (не реализовано)');
-};
-const handleError = async (clientId, data) => {
-  logger.logDevMessage('[messageHandlers] - handleError');
-};
-
 module.exports = {
+  LOCAL_ONLY_POST,
   handlePostNodeRED,
   handleAuth,
   handleGet,
   handlePost,
   handleResponse,
-  handleSet,
-  handleError,
 };

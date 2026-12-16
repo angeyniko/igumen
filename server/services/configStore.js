@@ -1,163 +1,192 @@
-//configStore - Работа с файловой системой
-//Создание, чтение и запись файлов
+// configStore — файловое хранилище конфигураций пользователей (dID).
+//
+// Файлы: <DATA_DIR>/<dID>.json (config) и <DATA_DIR>/<dID>_<type>.json.
+//
+// Гарантии:
+//   • dID и имя конфигурации проверяются (DID_RE), итоговый путь обязан
+//     лежать внутри DATA_DIR — выйти за пределы каталога нельзя;
+//   • readFileSafely отдаёт КОПИЮ данных: изменение результата не трогает кэш;
+//   • кэш обновляется только после успешной записи на диск;
+//   • updateConfig выполняет чтение → изменение → запись под блокировкой файла,
+//     поэтому параллельные изменения одного файла не теряются;
+//   • повреждённый JSON не затирается молча: файл сохраняется рядом как
+//     <file>.corrupt-<timestamp>, после чего создаётся файл по умолчанию.
+'use strict';
 
-const fs = require('fs').promises; // Используем асинхронные методы
+require('./env');
+const fs = require('fs').promises;
 const path = require('path');
-const dotenv = require('dotenv');
-dotenv.config({ path: './conf.env' });
-const dataDir = process.env.DATA_DIR;
 const logger = require('./logger.js');
-logger.initLogging();
+const { isValidDID } = require('./authConfig');
 
-logger.logDevMessage(`[ConfigStore] - ДИАГ: process.env.DATA_DIR="${process.env.DATA_DIR}" → dataDir="${dataDir}"`);
-// Объявляем кэш файлов
+const CONFIG_TYPES = new Set(['config', 'schedules', 'notifications', 'statistics']);
+
 const fileCache = new Map();
+const fileLocks = new Map();
 
+function getDataDir() {
+  return path.resolve(process.env.DATA_DIR || './configData');
+}
+
+function badRequest(code, message) {
+  const e = new Error(message);
+  e.code = code;
+  return e;
+}
+
+// Путь к файлу конфигурации. Бросает ошибку при недопустимом dID / имени
+// и при любой попытке выйти за пределы DATA_DIR.
 function resolveConfigPath(dID, typeConfig) {
-  const suffix = (typeConfig === 'config') ? '' : `_${typeConfig}`;
-  return path.join(dataDir, `${dID}${suffix}.json`);
+  if (!isValidDID(dID)) throw badRequest('BAD_DID', 'Недопустимый dID');
+  if (!isValidDID(typeConfig)) throw badRequest('BAD_CONFIG_NAME', 'Недопустимое имя конфигурации');
+
+  const dataDir = getDataDir();
+  const suffix = typeConfig === 'config' ? '' : `_${typeConfig}`;
+  const filePath = path.resolve(dataDir, `${dID}${suffix}.json`);
+  assertInsideDataDir(filePath, dataDir);
+  return filePath;
+}
+
+function assertInsideDataDir(filePath, dataDir = getDataDir()) {
+  const rel = path.relative(dataDir, path.resolve(filePath));
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw badRequest('BAD_PATH', 'Путь вне каталога данных');
+  }
+}
+
+function defaultData(dID, typeConfig) {
+  if (typeConfig !== 'config') return {};
+  return {
+    init: {
+      title: '',
+      dID,
+      limits: {
+        Default: { low: 8, high: 36, step: 1 },
+        Temp: { low: 8, high: 36, step: 0.5 },
+        CurSetpoint: { low: 8, high: 36, step: 0.5 },
+        Hum: { low: 14, high: 60, step: 1 },
+        Actuator: { low: 0, high: 100, step: 0.1 },
+        Bool: { low: false, high: true, step: 1 },
+        Switch: { high: 1, low: 0, step: 1 },
+        Status: { low: 0, high: 10, step: 1 },
+        hours: { low: 0, high: 23, step: 1 },
+        minutes: { low: 0, high: 59, step: 1 },
+      },
+    },
+  };
+}
+
+const clone = (data) => JSON.parse(JSON.stringify(data));
+
+// Последовательное выполнение операций над одним файлом.
+function withFileLock(filePath, fn) {
+  const prev = fileLocks.get(filePath) || Promise.resolve();
+  const run = prev.then(fn);
+  const tail = run.catch(() => {});
+  fileLocks.set(filePath, tail);
+  tail.then(() => {
+    if (fileLocks.get(filePath) === tail) fileLocks.delete(filePath);
+  });
+  return run;
+}
+
+async function ensureDataDir() {
+  await fs.mkdir(getDataDir(), { recursive: true });
+}
+
+async function writeFileSafely(filePath, content) {
+  assertInsideDataDir(filePath);
+  const text = typeof content === 'string' ? content : JSON.stringify(content, null, 2);
+  const parsed = JSON.parse(text);
+
+  logger.logDevMessage(`[ConfigStore] - writeFileSafely - ${filePath}`);
+  await ensureDataDir();
+  const tempPath = `${filePath}.tmp`;
+  await fs.writeFile(tempPath, text);
+  await fs.rename(tempPath, filePath);
+  fileCache.set(filePath, parsed);
+}
+
+// Читает файл без блокировки. Возвращает внутренний объект — только для этого модуля.
+async function loadRaw(dID, typeConfig) {
+  const filePath = resolveConfigPath(dID, typeConfig);
+  if (fileCache.has(filePath)) return { data: fileCache.get(filePath), filePath };
+
+  await ensureDataDir();
+  let text;
+  try {
+    text = await fs.readFile(filePath, 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    logger.logInfoMessage(`[ConfigStore] - ${filePath} отсутствует, создаём файл по умолчанию`);
+    const initData = defaultData(dID, typeConfig);
+    await writeFileSafely(filePath, initData);
+    return { data: fileCache.get(filePath), filePath };
+  }
+
+  try {
+    const data = JSON.parse(text);
+    fileCache.set(filePath, data);
+    return { data, filePath };
+  } catch (error) {
+    const backup = `${filePath}.corrupt-${Date.now()}`;
+    logger.logErrorMessage(
+      `[ConfigStore] - повреждён ${filePath}: ${error.message}. Копия сохранена в ${backup}`
+    );
+    await fs.rename(filePath, backup);
+    await writeFileSafely(filePath, defaultData(dID, typeConfig));
+    return { data: fileCache.get(filePath), filePath };
+  }
+}
+
+async function readFileSafely(dID, typeConfig) {
+  const filePath = resolveConfigPath(dID, typeConfig);
+  return withFileLock(filePath, async () => {
+    const { data } = await loadRaw(dID, typeConfig);
+    return { data: clone(data), dataDir: getDataDir(), filePath };
+  });
+}
+
+// Чтение → mutator(data) → запись, под блокировкой файла.
+// mutator получает копию данных и может вернуть произвольный результат.
+// Если mutator бросает исключение или возвращает { skipWrite: true }, файл не меняется.
+async function updateConfig(dID, typeConfig, mutator) {
+  if (!CONFIG_TYPES.has(typeConfig)) throw badRequest('BAD_CONFIG_NAME', 'Недопустимое имя конфигурации');
+  const filePath = resolveConfigPath(dID, typeConfig);
+  return withFileLock(filePath, async () => {
+    const { data: current } = await loadRaw(dID, typeConfig);
+    const draft = clone(current);
+    const result = await mutator(draft);
+    if (result && result.skipWrite) return { data: clone(current), filePath, result, written: false };
+    await writeFileSafely(filePath, draft);
+    return { data: clone(draft), filePath, result, written: true };
+  });
 }
 
 async function saveNamedConfig(dID, configName, configData) {
   const filePath = resolveConfigPath(dID, configName);
-  await writeFileSafely(filePath, JSON.stringify(configData, null, 2));
+  await withFileLock(filePath, () => writeFileSafely(filePath, configData));
   logger.logDevMessage(`[ConfigStore] - saveNamedConfig - ${filePath}`);
   return { filePath };
 }
 
 async function namedConfigExists(dID, configName) {
   const filePath = resolveConfigPath(dID, configName);
-  try { await fs.access(filePath); return { exists: true, filePath }; }
-  catch { return { exists: false, filePath }; }
+  try {
+    await fs.access(filePath);
+    return { exists: true, filePath };
+  } catch {
+    return { exists: false, filePath };
+  }
 }
-
-// Общая функция для проверки/создания директории
-async function ensureDataDir() {
-    try {
-        await fs.access(dataDir);
-    } catch (err) {
-        if (err.code === 'ENOENT') {
-            await fs.mkdir(dataDir, { recursive: true });
-            logger.logDevMessage(`[ConfigStore] - 📂 Создана директория: ${dataDir}`);
-            //console.log(`[ConfigStore] - 📂 Создана директория: ${dataDir}`);
-        } else {
-            throw err;
-        }
-    }
-}
-
-async function writeFileSafely(filePath, content) {
-    console.log(`[ConfigStore] - writeFileSafely - 📂 Записываем данные в ${filePath}`);
-    //console.log(`[ConfigStore] - writeFileSafely - 📂 Данные в ${content}`);
-
-    await ensureDataDir(); 
-    const tempPath = `${filePath}.tmp`;
-    await fs.writeFile(tempPath, content);
-    await fs.rename(tempPath, filePath);
-    fileCache.set(filePath, JSON.parse(content));
-}
-
-async function readFileSafely(dID, typeConfig) {
-    console.log(` [ConfigStore] - readFileSafely - Читаем конфигурацию для ${typeConfig}`);
-    await ensureDataDir();
-    let filePath = '';
-    
-    switch (typeConfig) {
-        case 'config':
-            filePath = path.join(dataDir, `${dID}.json`);
-        break;
-        case 'schedules':
-            filePath = path.join(dataDir, `${dID}_${typeConfig}.json`);
-        break;
-        case 'notifications':
-            filePath = path.join(dataDir, `${dID}_${typeConfig}.json`);
-            //console.log(`[ConfigStore] - readFileSafely - 📂 Читаем данные для NOTIFICATIONS  из ${filePath}`);
-        break;
-        case 'statistics':
-            filePath = path.join(dataDir, `${dID}_${typeConfig}.json`);
-            //console.log(`[ConfigStore] - readFileSafely - 📂 Читаем данные для NOTIFICATIONS  из ${filePath}`);
-        break;
-        default:
-            // filePath = path.join(dataDir, `${dID}.json`);// По умолчанию основной конфиг
-    }
-    console.log(`[ConfigStore] - readFileSafely - 📂 Читаем данные из ${filePath}`);
-
-    // Проверяем кэш
-    if (fileCache.has(filePath)) {
-        const data = fileCache.get(filePath);
-        console.log(`[ConfigStore] - readFileSafely - 📂 Возвращаем данные из кэша ${filePath}, ${data}`);
-        return { data, dataDir, filePath };
-    }
-
-    try {
-        const fileData = await fs.readFile(filePath, 'utf8');
-        const data = JSON.parse(fileData);
-        fileCache.set(filePath, data);
-        console.log(`[ConfigStore] - readFileSafely - 📂 Получаем данные из хранилища ${data}`);
-        return { data, dataDir, filePath };
-    } catch (error) {
-        let initData;
-        
-        if (error.code === 'ENOENT') {
-            // Файл не существует - создаем новый
-            if (typeConfig === 'config') {
-                initData = { 
-                    init: { 
-                        title: "", 
-                        dID, 
-                        limits: { 
-                            Default: { low: 8, high: 36, step: 1 }, 
-                            Temp: { low: 8, high: 36, step: 0.5 },
-                            CurSetpoint: { low: 8,  high: 36,  step: 0.5 }, 
-                            Hum: { low: 14, high: 60, step: 1 },
-                            Actuator: { low: 0, high: 100, step: 0.1 },
-                            Bool: { low: false, high: true, step: 1 },
-                            Switch: {high: 1, low: 0, step: 1},
-                            Status: { low: 0,  high: 10, step: 1 }, 
-                            hours: { low: 0, high: 23, step: 1 },
-                            minutes: { low: 0, high: 59, step: 1 },
-                        }
-                    }
-                };
-            } else {
-                initData = {};
-            }
-            console.log(`[ConfigStore] - readFileSafely - 📂 Конфигурация ${typeConfig} отсутствует Создаем новый файл ${filePath}`);
-            console.log(`[ConfigStore] - readFileSafely - 📂 Данные: ${JSON.stringify(initData)}`);
-
-            // ВАЖНО: Записываем файл на диск!
-            await writeFileSafely(filePath, JSON.stringify(initData, null, 2));
-            
-            fileCache.set(filePath, initData);
-            return { data: initData, dataDir, filePath };
-            
-        } else if (error instanceof SyntaxError) {
-            // Ошибка парсинга JSON
-            logger.logErrorMessage(`[ConfigStore] - Ошибка парсинга файла ${filePath}: ${error.message}`);
-            
-            if (typeConfig === 'config') {
-                initData = { init: { title: "", dID } };
-            } else if (typeConfig === 'schedules') {
-                initData = {};
-            } else if (typeConfig === 'notifications') {
-                initData = {};
-            }
-            
-            console.log(`[ConfigStore] - readFileSafely - 📂 Восстанавливаем поврежденный файл ${filePath}`);
-            
-            // ВАЖНО: Записываем исправленный файл на диск!
-            await writeFileSafely(filePath, JSON.stringify(initData, null, 2));
-            
-            fileCache.set(filePath, initData);
-            return { data: initData, dataDir, filePath };
-        } else {
-            throw error;
-        }
-    }
-};
-
 
 module.exports = {
-  writeFileSafely, readFileSafely, fileCache,
-  saveNamedConfig, namedConfigExists, resolveConfigPath,
+  CONFIG_TYPES,
+  writeFileSafely,
+  readFileSafely,
+  updateConfig,
+  fileCache,
+  saveNamedConfig,
+  namedConfigExists,
+  resolveConfigPath,
 };

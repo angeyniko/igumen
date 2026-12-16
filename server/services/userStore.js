@@ -20,7 +20,6 @@ const path = require('path');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const logger = require('./logger.js');
-logger.initLogging();
 
 const env = process.env;
 const USERS_FILE = env.USERS_FILE || './data/users.enc';

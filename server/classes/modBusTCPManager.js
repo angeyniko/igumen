@@ -16,7 +16,6 @@
 const net = require('net');
 const EventEmitter = require('events');
 const logger = require('../services/logger.js');
-logger.initLogging();
 
 const FC = {
   READ_COILS: 0x01,

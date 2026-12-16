@@ -1,31 +1,15 @@
+# Уровень логов: dev | info | warn | error | silent (production = info)
 LOG_LEVEL=dev
 NODERED_ENABLED=true
 MODBUS_ENABLED=true
 
-LOCAL_URL=127.0.0.1
-#EXT_URL - задает адрес WS сокет для обмена - Должен соответствовать VUE_APP_EXP клиента
-#EXT_URL=http://192.168.1.119
-#EXT_URL=129.47.1.60
-
 SERVER_PORT=3010
 WSR_PORT_IN=9200
-WSR_PORT_OUT=9201
 WSD_PORT_IN=9202
-WSD_PORT_OUT=9203
-WS_PING_INTERVAL=20000
-WS_PING_TIMEOUT=45000
-WS_DEDUP_TTL=60000
 
 USERS_FILE=./data/users.enc
 AUTH_KEY_FILE=./data/auth.key
 # AUTH_MASTER_KEY=             # опционально, 64 hex-символа вместо файла
-
-LOG_DIRECTORY='./logs'
-PINO_LOG_LEVEL='debug'
-DEVICE_NAME='BMax'
-MANAGE_DOOR=FALSE
-
-SENSOR_BUFF_NUMBER=10
 
 JWT_SECRET=''  # ≥32 символов для production
 JWT_EXPIRES=1d
@@ -38,8 +22,6 @@ AUTH_LOGIN_IP_MAX_ATTEMPTS=20
 AUTH_LOGIN_WINDOW_MS=900000
 AUTH_LOGIN_LOCK_MS=900000
 AUTH_TIMEOUT_MS=3600000               # 1 час; 0 — не рвать сессии
-AUTH_STRICT=FALSE
-TRUST_PROXY=FALSE
 
 DEFAULT_USER_NAME='poddy'
 DEFAULT_USER_PASSWORD='poddyPASS'

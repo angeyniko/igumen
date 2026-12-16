@@ -5,7 +5,6 @@ const jwt = require('jsonwebtoken');
 const cfg = require('./authConfig');
 const userStore = require('./userStore');
 const logger = require('./logger.js');
-logger.initLogging();
 
 // ── Сессии, привязанные к clientId WS-соединения ────────────────────────
 const sessions = new Map();
@@ -54,11 +53,10 @@ function cleanupSessions() {
 
   // 2. Rate-limit: снимаем протухшие записи (иначе карты растут вечно)
   const now = Date.now();
-  for (const [k, v] of loginAttempts) {
-    if (v.until && v.until < now) loginAttempts.delete(k);
-  }
-  for (const [k, v] of ipAttempts) {
-    if (v.until && v.until < now) ipAttempts.delete(k);
+  for (const map of [loginAttempts, ipAttempts]) {
+    for (const [k, v] of map) {
+      if (isCounterExpired(v, now)) map.delete(k);
+    }
   }
 
   if (n) logger.logInfoMessage(`[auth] - cleanupSessions: удалено сессий ${n}`);
@@ -79,9 +77,16 @@ function checkLoginLock(username, ip) {
   return { locked: false };
 }
 
+// Счётчик неудачных попыток. Сбрасывается, когда истекла блокировка
+// или с первой попытки прошло больше LOGIN_WINDOW_MS.
+function isCounterExpired(cur, now) {
+  if (cur.until) return cur.until <= now;
+  return now - cur.first > cfg.LOGIN_WINDOW_MS;
+}
+
 function bumpCounter(map, key, max, now) {
-  const cur = map.get(key) || { count: 0, until: 0 };
-  if (cur.until < now) { cur.count = 0; cur.until = 0; }
+  let cur = map.get(key);
+  if (!cur || isCounterExpired(cur, now)) cur = { count: 0, until: 0, first: now };
   cur.count++;
   if (cur.count >= max) cur.until = now + cfg.LOGIN_LOCK_MS;
   map.set(key, cur);
@@ -216,7 +221,9 @@ function hasLevel(clientId, type, request) {
 }
 
 // ── Главный middleware ──────────────────────────────────────────────────
-function checkMessageAccess(clientId, type, request) {
+// name — dID, указанный в сообщении. Для get/post он обязан совпадать с dID
+// сессии: пользователь работает только с данными своего источника.
+function checkMessageAccess(clientId, type, request, name) {
   // 1. Публичные auth-запросы
   if (type === 'auth' && cfg.PUBLIC_AUTH_REQUESTS.has(request)) return { ok: true };
 
@@ -242,6 +249,10 @@ function checkMessageAccess(clientId, type, request) {
     logger.logErrorMessage(`[auth] - FORBIDDEN: ${s.username} (level=${s.level}) -> ${type}/${request}`);
     return { ok: false, code: 'FORBIDDEN', message: 'Недостаточно прав' };
   }
+  if (name !== s.dID) {
+    logger.logErrorMessage(`[auth] - FORBIDDEN_DID: ${s.username} (dID=${s.dID}) -> ${type}/${request} для dID=${name}`);
+    return { ok: false, code: 'FORBIDDEN_DID', message: 'Нет доступа к этому источнику данных' };
+  }
   touchSession(clientId);
   return { ok: true };
 }
@@ -250,5 +261,6 @@ module.exports = {
   issueToken, verifyToken,
   loginUser, resumeSession, logout, refresh, changeOwnPassword,
   getSession, setSession, clearSession, touchSession, isSessionTimedOut, cleanupSessions,
+  _loginAttempts: loginAttempts, _ipAttempts: ipAttempts,
   hasLevel, requiredLevel, checkMessageAccess,
 };
