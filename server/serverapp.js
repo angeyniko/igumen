@@ -2,9 +2,6 @@
 
 require('./services/env');
 
-const express = require('express');
-const http = require('http');
-const cors = require('cors');
 const WebSocket = require('ws');
 
 const logger = require('./services/logger.js');
@@ -19,7 +16,6 @@ const { addMessageToQueue, processAllQueues } = require('./services/messageStore
 const { handleAuth, handleGet, handlePost } = require('./services/messageHandlers.js');
 const { validType, validPost, checkSetpointValue, redactMessage } = require('./services/validate');
 
-const servPORT = process.env.SERVER_PORT || 3010;
 const wsRedPORT = process.env.WSR_PORT_IN || 9200;
 const wsDashPORT = process.env.WSD_PORT_IN || 9202;
 
@@ -36,12 +32,6 @@ logger.logInfoMessage(
   `Modbus=${MODBUS_ENABLED ? 'ON' : 'OFF'}`
 );
 
-// ── HTTP ──────────────────────────────────────────────────────────────
-const app = express();
-const server = http.createServer(app);
-app.use(cors());
-app.use(express.json());
-
 // ── Пользователи ──────────────────────────────────────────────────────
 // loadUsers() загрузит или создаст AUTH_KEY_FILE и USERS_FILE. При ошибке
 // сервер продолжает работать: каждая попытка входа повторит загрузку.
@@ -53,10 +43,6 @@ userStore.loadUsers()
     );
   })
   .catch((e) => logger.logErrorMessage(`[Serverapp] - ошибка userStore: ${e.message}`));
-
-server.listen(servPORT, () => {
-  logger.logInfoMessage(`[Serverapp] - MyHome Server is running on port ${servPORT}`);
-});
 
 // ── WebSocket-серверы ─────────────────────────────────────────────────
 // Порт NodeRED работает без авторизации — это принятое решение (см. rules.md).
@@ -229,7 +215,7 @@ WSSDash.on('connection', (ws) => {
 //  • Тег Modbus: значение проверяется по лимитам и пишется в устройство.
 //    Конфиг обновится только после подтверждённой записи (modbusBridge.publish).
 //  • Иначе: handlePost сохраняет изменения; при успехе сообщение пересылается
-//    в NodeRED (кроме служебных запросов, например createUser).
+//    в NodeRED (кроме служебных запросов из LOCAL_ONLY_POST и неизвестных).
 async function handleDashPost(connectionId, data) {
   const dID = data.name;
 
@@ -350,11 +336,6 @@ async function handleShutdown() {
     safeWrite('✅ WebSocket соединения закрыты');
 
     await Promise.all([closeWss('WSSNodeRED', WSSNodeRED), closeWss('WSSDash', WSSDash)]);
-
-    if (server.listening) {
-      await new Promise((resolve) => server.close(() => resolve()));
-      safeWrite('✅ HTTP сервер остановлен');
-    }
 
     safeWrite('🎯 Завершение выполнено успешно.');
     process.exit(0);

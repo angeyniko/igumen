@@ -2,7 +2,6 @@
 'use strict';
 
 const logger    = require('./logger.js');
-const userStore = require('./userStore.js');
 const auth      = require('./auth');
 const wsManager = require('../classes/wsManager');
 const { assertSafeKeys, checkSetpointValue } = require('./validate');
@@ -12,10 +11,6 @@ const { readFileSafely, updateConfig } = require('./configStore');
 // post-запросы, которые меняют только данные сервера и не должны
 // пересылаться другим клиентам (NodeRED, другие вкладки).
 const LOCAL_ONLY_POST = new Set([
-  'createUser',
-  'linkUserToDataSource',
-  'userConfigRequest',
-  'userConfigEdit',
   'wsConnect',
 ]);
 
@@ -243,42 +238,6 @@ const handlePost = async (clientId, data) => {
   };
 
   switch (request) {
-    // ── Пользователи ────────────────────────────────────────────────────
-    case 'createUser': {
-      try {
-        const { username, password, dataSource, permissionLevel } = pay;
-        if (!username || !password || !dataSource || !permissionLevel) {
-          throw new Error('Отсутствуют обязательные поля');
-        }
-        const res = await userStore.registerUser(username, password, permissionLevel, dataSource, dataSource);
-        sendResponse('createUserSuccess', { user: res.user, userCreated: res.userCreated });
-        return ok();
-      } catch (e) {
-        logger.logErrorMessage(`[messageHandlers] - createUser: ${e.message}`);
-        sendError('createUserError', e.message, { code: e.code || 'CREATE_USER_ERROR' });
-        return fail();
-      }
-    }
-
-    case 'linkUserToDataSource': {
-      try {
-        const { userId, dataSourceId } = pay;
-        const users = await userStore.fetchUsers();
-        if (!users.find(u => u.id === userId)) {
-          throw new Error(`Пользователь с id=${userId} не найден`);
-        }
-        sendResponse('linkUserToDataSourceSuccess', {
-          message: 'Связь уже установлена',
-          userId,
-          dataSourceId,
-        });
-        return ok();
-      } catch (e) {
-        sendError('linkUserToDataSourceError', e.message, { code: 'LINK_ERROR' });
-        return fail();
-      }
-    }
-
     case 'wsConnect':
     case 'sensors':
       return ok();
@@ -387,8 +346,12 @@ const handlePost = async (clientId, data) => {
       }
     }
 
+    // Неизвестный запрос не пересылается в NodeRED: иначе любой клиент мог бы
+    // отправить туда произвольное сообщение.
     default:
-      return ok();
+      logger.logWarnMessage(`[messageHandlers] - handlePost - неизвестный request: ${request}`);
+      sendError('unknownRequest', `Неизвестный запрос: ${request}`, { code: 'UNKNOWN_REQUEST' });
+      return fail();
   }
 };
 

@@ -81,9 +81,9 @@ describe('checkMessageAccess', () => {
   });
 
   test('недостаточный уровень — FORBIDDEN', () => {
-    expect(auth.checkMessageAccess(aliceId, 'post', 'createUser', 'alice_home'))
+    expect(auth.checkMessageAccess(aliceId, 'post', 'addschedules', 'alice_home'))
       .toMatchObject({ ok: false, code: 'FORBIDDEN' });
-    expect(auth.checkMessageAccess(adminId, 'post', 'createUser', 'admin_home')).toEqual({ ok: true });
+    expect(auth.checkMessageAccess(adminId, 'post', 'addschedules', 'admin_home')).toEqual({ ok: true });
   });
 
   test('неизвестный type — FORBIDDEN', () => {

@@ -136,12 +136,18 @@ describe('schedules', () => {
   });
 });
 
-describe('служебные запросы не пересылаются', () => {
-  test.each(['createUser', 'linkUserToDataSource', 'userConfigRequest', 'userConfigEdit', 'wsConnect'])(
-    '%s → forward: false',
+describe('служебные и неизвестные запросы не пересылаются', () => {
+  test('wsConnect → ok, forward: false', async () => {
+    const res = await handlePost(CLIENT, post('wsConnect', {}));
+    expect(res).toEqual({ ok: true, forward: false });
+  });
+
+  test.each(['createUser', 'linkUserToDataSource', 'userConfigRequest', 'userConfigEdit', 'anything'])(
+    '%s → UNKNOWN_REQUEST, forward: false',
     async (request) => {
-      const res = await handlePost(CLIENT, post(request, {}));
-      expect(res.forward).toBe(false);
+      const res = await handlePost(CLIENT, post(request, { password: 'secret' }));
+      expect(res).toEqual({ ok: false, forward: false });
+      expect(sent()).toContainEqual(expect.objectContaining({ request: 'unknownRequest' }));
     }
   );
 });

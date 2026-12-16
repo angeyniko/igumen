@@ -340,11 +340,6 @@ async function bumpTokenVersion(username) {
   });
 }
 
-async function fetchUsers() {
-  const { users } = await loadUsers();
-  return users.map((u) => ({ id: u.id, username: u.username }));
-}
-
 async function deleteUser(username) {
   const uname = String(username || '').trim();
   if (!uname) {
@@ -437,7 +432,6 @@ module.exports = {
   setPassword,
   bumpTokenVersion,
   changeUserDID,
-  fetchUsers,
   toPublic,
   deleteUser,
   deleteDataSource,

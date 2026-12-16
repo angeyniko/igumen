@@ -64,10 +64,6 @@ const REQUIRED_LEVEL = {
     addstatistics: 2,
     delstatistics: 2,
     updatestatistics: 2,
-    createUser: 3,
-    linkUserToDataSource: 3,
-    userConfigRequest: 3,
-    userConfigEdit: 3,
   },
 };
 
