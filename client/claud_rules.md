@@ -6,7 +6,7 @@
 > Ревизия: 16.12.2026. Сверено с кодом: `main.js`, `App.vue`, `router/routes.js`,
 > все модули `store/`, `utils/`, компоненты `components/*` (список в п. 2.2), `assets/mainStyle.css`.
 > Правила серверной части — `server/rules.md`.
-> Раздел **16** — расхождения и вопросы, требующие вашего решения.
+> Раздел **16** — расхождения и вопросы, требующие решения (сейчас открытых нет).
 
 ---
 
@@ -70,6 +70,7 @@ src/
     jwt.js                  ← Декодирование JWT (только exp; подпись проверяет сервер)
     sensorIcons.js          ← Ключ конфигурации → имя иконки спрайта (resolveSensorIcon)
     mainTabs.js             ← Вкладки главного экрана: ключ, подпись, секции конфига (единый источник для MainView и MainBody)
+    savePeriod.js           ← Периоды сохранения аналитики (SAVE_PERIODS, formatPeriodLabel; месяц = 43200 мин)
     tone.js                 ← getTone(уставка, факт) → 'is-warm' | 'is-cool' | '' (общий для плашки и экрана уставки)
   tests/
     unit/                   ← Jest (см. п. 14)
@@ -123,7 +124,7 @@ export default {
 // ❌ ЗАПРЕЩЕНО — не использовать Composition API / <script setup>
 ```
 
-Известное отступление: `AppProfile.vue` написан на Composition API (`setup`, `useStore`) — см. п. 16.
+Исключений нет: `AppProfile.vue` тоже на Options API.
 
 ### 3.2 Логирование — только через logger.js
 
@@ -442,7 +443,7 @@ redirectPath        ← путь для редиректа после логин
 - `editValueMainSetpoint` ветвится по `request`: `setpoints` | `schedules` / `notifications` | `statistics`
 - `provide/inject`: `getMainSetpointEl` → `.setpoint-screen` (клики по экрану не снимают выделение поля на экране настроек)
 - `router-view :key="$route.fullPath"`; `active-tab` передаётся только главному экрану
-- **Отправка на сервер — debounce 300 мс** (`sendChangedData`); `flushPendingUpdate` — при закрытии экрана и размонтировании (см. п. 16)
+- **Отправка на сервер — debounce 300 мс** (`sendChangedData`; значение подтверждено, прежние 2500 мс неактуальны); `flushPendingUpdate` — при закрытии экрана и размонтировании
 - Шапка главного экрана: **одна активная вкладка** (`.top-nav--center`), клик/Enter/Space — следующая (`cycleTab`); выбор — `localStorage.mainViewTab`.
   Вкладки и подписи — только из `utils/mainTabs.js`. На остальных экранах — `<h2>{{ headerTitle }}</h2>` в `.header-center`
 - Меню шапки: `Профиль`, `Выйти`, разделитель, режим устройства `🔄 Авто` / `🖥️ Десктоп` / `📱 Мобильный` (галочка у выбранного; actions `profile`, `logout`, `deviceMode:auto|desktop|mobile`)
@@ -496,7 +497,7 @@ store actions → websocket/send
   | `devices` | комнаты `roomNN`, секция `system` | нет |
   | `general` | корневой объект `common`, секция `system` | нет |
 
-- `common` — служебный ключ: **не комната** (`config.js` исключает его из `allRooms`, иначе он мог стать выбранной комнатой)
+- `common` — служебный ключ: **не комната**. Формат подтверждён сервером: теги Modbus с `room: "common", request: "system"` (`server/modbusMap.json`) пишутся в `config.common.system` (`config.js` исключает его из `allRooms`, иначе он мог стать выбранной комнатой)
 - Заголовок группы: `room.group` → `room.title` → `roomKey`; карточка: `room._meta['секция|ключ'].title` → `getSensorTitle`
 - Идентификатор карточки: `roomKey|paramKey|setpointKey` (`itemId`); выбор и двойной клик сравниваются **по ключу**, не по ссылке
 - Карточки **без уставки** — только для чтения: одинарный клик ничего не выбирает и не пишет в payload (иначе в `payload.room` попадал бы `common`)
@@ -625,6 +626,8 @@ dispatch('sortParams/updateSortKey', { type: 'rooms', newKey: 'room01' })   // n
 ```
 
 Время — строка `"HH:MM"`; даты `createdAt`/`updatedAt` — МСК-строка.
+`savePeriod` — минуты из `utils/savePeriod.js` (`SAVE_PERIODS`, `0` — «при отклонении», месяц = 43200).
+Подпись строится из числа (`formatPeriodLabel`), поэтому старое значение 302400 показывается как «7 месяцев».
 
 ### 10.4 Пересечения времени
 
@@ -717,7 +720,7 @@ src/tests/unit/            ← все спеки в одной папке, бе�
   setup.js                 ← общий setup (глобальный мок $store и т.п.)
   router.spec.js  index.spec.js  auth.spec.js  config.spec.js  websocket.spec.js  sortParams.spec.js
   timeUtils.spec.js  timeFieldEditor.spec.js  checkOverlap.spec.js
-  App.spec.js  Login.spec.js  ChangePassword.spec.js  AccessDenied.spec.js
+  App.spec.js  Login.spec.js  ChangePassword.spec.js  AccessDenied.spec.js  savePeriod.spec.js
 ```
 
 Имя файла = имя модуля (для компонентов — без префикса `App`) + `.spec.js`.
@@ -814,7 +817,14 @@ test('parseMoscowDate: 21:22:38 МСК = 18:22:38 UTC', () => {
   **Порядок блоков важен** — более поздние переопределяют ранние. Не выносить `@media` внутрь секций
 - Не вкладывать обычные правила внутрь `@media` «для удобства» (так стили мастера конфигурации когда-то перестали работать на узких экранах)
 - Шапка: `.header-center` (обязателен `min-width: 0`), активная вкладка — `.top-nav.top-nav--center` с `.settings-block-title.clickable.selected` и `.tab-chevron`; разделитель — `.header-divider`. Inline-стили в шаблонах не использовать
-- Общие статусные классы: `.error`, `.success`, `.warning`
+- Общие статусные классы: `.error`, `.success`, `.warning`; загрузка экрана — `.loading`, ошибка загрузки — `.load-error`
+- Страницы вне главного экрана (вход, профиль, смена пароля, 403): разделитель `.page-divider`, отступы `.page-content`, вторичная кнопка `.page-secondary-btn`.
+  **Inline-стили (`style="…"`) в шаблонах не использовать**; динамические `:style` — только для вычисляемых значений (позиция меню, размер иконки)
+- Каркас: `.app` занимает ровно экран (`height: 100dvh`), шапка `.header` — по содержимому, прокручивается только `.body` (`min-height: 0; overflow-y: auto`)
+- Hover у плашки — только в `@media (hover: hover)` и не у выбранной (`.sensor-card:not(.selected):hover`); на сенсорных экранах hover не задаётся
+- Hover круглых кнопок «добавить/закрыть» (`.icon-settings`) — `transform` + `filter` в CSS; невидимые SVG-слои для hover в разметку не добавлять
+- `public/` содержит только `index.html`, `manifest.json`, `favicon.ico`, `webicons/`. Второго CSS-файла в `public/` нет: все стили — в `mainStyle.css`.
+  Пути в `index.html` — через `<%= BASE_URL %>` (приложение публикуется в `/app/`)
 - `touch-action: manipulation` задаётся одним списком селекторов в секции «База» — новые кликабельные элементы добавлять туда
 - Правило для класса, которого нет ни в одном шаблоне (проверка `grep -rn`), удалять; секции LEGACY нет
 - Динамически собираемые классы (`popup-${type}`, `sensor-svg--${state}`) и классы vue-router (`router-link-exact-active`) **не удалять** как «неиспользуемые»
@@ -824,20 +834,15 @@ test('parseMoscowDate: 21:22:38 МСК = 18:22:38 UTC', () => {
 
 ## 16. РАСХОЖДЕНИЯ И ОТКРЫТЫЕ ВОПРОСЫ
 
-| # | Что | Решение нужно |
-|---|-----|---------------|
-| 1 | Задержка отправки уставки: в прежних правилах **2500 мс**, в коде `MainView.sendChangedData` — **300 мс** | Какое значение верно? Если 2500 — поправить код; п. 8.1 описывает текущие 300 |
-| 2 | `AppProfile.vue` на Composition API (`ref`, `computed`, `useStore`, `useRouter`) — нарушает п. 3.1 | Переписать на Options API или оформить исключение |
-| 3 | `MainBodySchedule.vue` не объявляет `emits` | Добавить `emits: ['getDataScheduleItem', 'field-selected', 'delete-schedule']` |
-| 4 | Подпись «1 месяц» у значения 302400 мин в `MainBodyStatistic` (это 210 дней; месяц = 43200) | Уточнить ожидание сервера |
-| 5 | Классы шаблонов без CSS-правил: `hover-bg`, `settings-info-value`, `frequency-wrapper`, `frequency-unit`, `mainBodySettings-title-container`, `loading`, `statistic-checkbox-field` | Добавить стили или убрать классы |
-| 6 | Вкладка «Общие настройки» (`general`) читает объект `common.system`; структура `common` восстановлена по клиентскому коду | Подтвердить формат `common` на сервере |
-| 7 | `.sensor-card` не реагирует на hover: прежнее правило `.mainBodyValue:hover` указывало на несуществующий класс | Нужен ли hover-эффект? |
-| 8 | `public/style.css` (подключён в `index.html`) дублирует старые стили; в `index.html` ссылки на отсутствующие `icon-32x32.png`, `icon-16x16.png` | Удалить `public/style.css` и ссылки или добавить иконки |
+Открытых вопросов нет. Новые расхождения между правилами и кодом заносить сюда таблицей «# | Что | Решение нужно».
 
-Закрыто в ревизии 16.12.2026: мастер `ConFiguration`/`MainFooter` (в проекте нет, запросы `userConfig*` удалены),
-пароль мастера по умолчанию (временный пароль теперь обязателен к смене, п. 6.4), устаревшие тесты `timeUtils`/`checkOverlap`
-(все тесты проходят), описание сервера (вынесено в `server/rules.md`).
+Закрыто 16.12.2026:
+- задержка отправки уставки — **300 мс** (п. 8.1);
+- `AppProfile.vue` переписан на Options API; `MainBodySchedule.vue` объявляет `emits`;
+- «1 месяц» у периода аналитики — месяц теперь 43200 мин, подпись строится из числа (п. 10.3);
+- классы без CSS получили стили; `public/style.css` удалён, ссылки на отсутствующие иконки и второй манифест убраны (п. 15);
+- формат `common` подтверждён сервером (п. 8.4); у плашки появился hover (п. 15);
+- ранее: мастер `ConFiguration`/`MainFooter`, пароль мастера по умолчанию, устаревшие тесты, описание сервера (`server/rules.md`).
 
 ---
 
@@ -868,3 +873,4 @@ test('parseMoscowDate: 21:22:38 МСК = 18:22:38 UTC', () => {
 | 8.6.2 | Переключатель Десктоп/Мобильный; автоопределение писалось в `mobile_navigation` как ручной выбор («залипало») | Меню `Авто / Десктоп / Мобильный`, `deviceMode` только для явного выбора, слежение за устройством на лету; на ПК у экрана уставки нет −/+ |
 | 15 | Шрифты экрана уставки отличались от плашки (нет `font-family` из-за Teleport) | Те же семейство, жирность, цвета и тон (`utils/tone.js`) |
 | 1, 2, 4, 5, 6, 9, 10, 14, 15, 16 (ревизия 16.12.2026) | Express; мастер `ConFiguration`, `/configuration`, `VUE_APP_FEATURE_CONFIGURATION`; `userConfigRequest/Edit`; `websocket/disconnect`; `forceUpdate`, `UPDATE_LIMITS`, `SET_PERMIT_*`, `resetSettingsData` и др. неиспользуемые getters/actions; `ChangePassword.vue`; `global.localStorage`-мок; секции CSS 10 и 12 | Сервер — только WebSocket; неиспользуемый код удалён; `AppChangePassword` и обязательная смена временного пароля (п. 6.4, `sessionReady`); `UNKNOWN_REQUEST`, `FORBIDDEN_DID`, `MUST_CHANGE_PASSWORD`; пользователи — только через `authAdmin.js`; актуальный список тестов и приёмы мокирования; CSS без мастера и LEGACY |
+| 3.1, 8.1, 8.4, 10.3, 15, 16 (ревизия 16.12.2026, вторая) | Исключение для `AppProfile`; «300 мс — расхождение»; формат `common` не подтверждён; `302400` = «1 месяц»; `public/style.css`; таблица открытых вопросов | Options API без исключений; 300 мс подтверждено; `common` подтверждён `modbusMap.json`; `utils/savePeriod.js`; правила каркаса, hover, страниц и `public/`; открытых вопросов нет |

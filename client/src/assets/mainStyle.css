@@ -5,7 +5,7 @@
    Структура:
      1. Переменные
      2. База
-     3. Каркас страницы (app / body / header / footer / nav)
+     3. Каркас страницы (app / body / header / nav)
      4. Главный экран: карточки датчиков, группы комнат
      5. Иконки
      6. Экран изменения значения (SetpointScreen)
@@ -20,17 +20,11 @@
   --light_font: #E0DFE7;
   --dark_font: #1E1E31;
   --header_color: #4D576C;
-  --background_color: #1E1E31;
   --orange: #F97B00;
-  --orange-light: #ffaa44;
   --yellow: #F8B01E;
   --violet: #5077f5;
   --green: #34B534;
   --red: #F91E00;
-
-  --sensor-green: #cfeecf;
-  --sensor-yellow: #ffe5cc;
-  --sensor-red: #fdbbb2;
   --sensor-gray: #808080;
 
   --shadow-card: 0 8px 6px rgba(0, 0, 0, 0.15);
@@ -72,6 +66,15 @@ p {
 .success { color: green; margin-top: 10px; }
 .warning { color: var(--orange); }
 
+/* Состояния загрузки и ошибки загрузки экрана (MainBody) */
+.loading,
+.load-error {
+  padding: 2rem;
+  text-align: center;
+}
+.loading { opacity: 0.8; }
+.load-error button { margin-left: 0.5em; }
+
 /* ===== 3. КАРКАС СТРАНИЦЫ ===== */
 body,
 .app {
@@ -88,19 +91,18 @@ body,
   padding: 0;
   min-height: 100vh;
   min-height: 100dvh;
-  /* Убрали display: grid, он ломал слои */
 }
 
 .app {
   position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  min-height: 100dvh;
+  /* Высота ровно в экран: шапка остаётся на месте, прокручивается только .body */
+  height: 100vh;
+  height: 100dvh;
   width: 100%;
-  
-  /* ЗАДАЕМ ФОН ЗДЕСЬ: градиент для затемнения + картинка */
-  /* Если картинка не появится, попробуйте путь url('../assets/bg-main.webp') */
+
+  /* Фон: градиент-затемнение + картинка */
   background: linear-gradient(rgba(30, 30, 49, 0.7), rgba(30, 30, 49, 0.4)), url('~@/assets/bg-main.webp') center/cover no-repeat fixed;
   
   color: var(--light_font);
@@ -113,11 +115,11 @@ body,
 /* Основное тело */
 .body {
   flex: 1 1 86%;
+  min-height: 0;
   overflow-y: auto;
   margin: 0;
   border: 0;
   display: flex;
-  /* background-color: var(--header_color); */
   background-color: transparent;
   color: var(--light_font);
   justify-content: center;
@@ -125,6 +127,7 @@ body,
 
 /* Хедер */
 .header {
+  flex: 0 0 auto;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -156,10 +159,7 @@ body,
   min-width: 0;
 }
 
-/* Footer */
-
 /* Навигация */
-menu { flex-direction: row; }
 nav  { margin: 4px 0; }
 nav a {
   margin: 0 8px;
@@ -205,11 +205,10 @@ nav a.router-link-exact-active {
   --card-min: 160px;  /* Минимальная ширина плашки: на телефоне помещаются две в ряд */
   --card-max: none;   /* Максимальная ширина плашки (на планшетах/десктопе ограничивается в @media) */
   --card-gap: 0.75rem;
-  
+
   display: grid;
   grid-template-columns: 1fr;
   grid-gap: var(--card-gap);
-  /* background-color: var(--header_color); */
   background-color: transparent;
   height: 100%;
   width: 100%;
@@ -293,6 +292,14 @@ nav a.router-link-exact-active {
   overflow: hidden;
 }
 .sensor-card.is-warm { --tone-color: var(--tone-warm); }
+
+/* Hover — только на устройствах с мышью (на сенсорных экранах :hover «залипает») */
+@media (hover: hover) {
+  .sensor-card:not(.selected):hover {
+    background-color: var(--glass-strong);
+    border-color: rgba(255, 255, 255, 0.25);
+  }
+}
 
 .sensor-card.selected {
   border-color: var(--orange);
@@ -427,16 +434,12 @@ nav a.router-link-exact-active {
   height: 6dvw;
   max-width: 34px;
 }
-.icon-settings.item {
-  margin: 0;
-  height: 100%;
-  width: 100%;
-}
 .icon-settings.add   { fill: var(--green); }
 .icon-settings.close { fill: var(--red); }
 .icon-settings.add:hover,
 .icon-settings.close:hover {
   transform: scale(1.1);
+  filter: brightness(0.9);
 }
 
 /* ===== 6. ЭКРАН ИЗМЕНЕНИЯ ЗНАЧЕНИЯ (SetpointScreen.vue) ===== */
@@ -757,19 +760,14 @@ form button:active {
   background-color: var(--orange);
 }
 
-/* Смена пароля */
-.change-password {
-  max-width: 420px;
-  margin: 40px auto;
-  padding: 0 16px;
-}
-.change-password input,
-.change-password button {
-  display: block;
+/* Страницы вне главного экрана (вход, профиль, смена пароля, 403) */
+.page-divider {
   width: 100%;
-  margin: 8px 0;
-  padding: 10px;
+  height: 1px;
+  background-color: var(--orange);
 }
+.page-content { padding: 0 10px; }
+.page-secondary-btn { margin-top: 10px; }
 
 /* ===== 9. ЭКРАН НАСТРОЕК ===== */
 
@@ -806,16 +804,13 @@ form button:active {
   margin-right: 0.5rem;
 }
 .settings-block.selected {
-  border: 2px solid var(--green) !important;
+  border: 2px solid var(--green);
   box-shadow: 0 0 10px rgba(52, 181, 52, 0.3);
 }
 .settings-block.selected .settings-value,
-.settings-block.selected .statistic-value {
-  color: var(--orange) !important;
-  font-weight: 600;
-}
+.settings-block.selected .statistic-value,
 .settings-block-title.selected {
-  color: var(--orange) !important;
+  color: var(--orange);
   font-weight: 600;
 }
 .settings-block.clickable,
@@ -867,7 +862,6 @@ form button:active {
   overflow: hidden;
 }
 .mainBodySettings-content-body {
-  grid-column: 2 / 3;
   width: 100dvw;
   max-width: 100%;
   min-width: 0;
@@ -882,6 +876,15 @@ form button:active {
   border: none;
   max-width: 48px;
   cursor: pointer;
+}
+.mainBodySettings-title-container {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
 }
 .mainBodySettings-header-title {
   font-size: 1.4rem;
@@ -909,6 +912,7 @@ form button:active {
   font-size: 0.7rem;
   opacity: 0.6;
 }
+.settings-info-value + .settings-info-value { margin-left: 0.3em; }
 .settings-row {
   display: flex;
   align-items: center;
@@ -946,6 +950,26 @@ form button:active {
   gap: 12px;
 }
 
+/* Чекбокс в блоке аналитики: по центру ячейки */
+.statistic-checkbox-field {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+}
+
+/* Периодичность уведомления: значение + «мин» */
+.frequency-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+}
+.frequency-unit {
+  font-size: 0.9rem;
+  opacity: 0.7;
+}
+
 .checkbox-custom {
   width: 32px;
   height: 32px;
@@ -969,14 +993,6 @@ form button:active {
 
 /* ===== 10. МЕДИА-ЗАПРОСЫ ===== */
 /* Порядок важен: более поздние правила переопределяют более ранние. */
-
-/* ≥376px: гибкая сетка карточек */
-@media (min-width: 376px) {
-  /* Группы комнат (.room-group) занимают всю ширину; сетку карточек задаёт .room-group-items */
-  .mainBody {
-    grid-template-columns: 1fr;
-  }
-}
 
 /* ≥630px: планшеты */
 @media (min-width: 630px) {

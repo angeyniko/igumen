@@ -4,9 +4,9 @@
     <div class="header-bottom">
       <TopNav />
     </div>
-    <p style="width: 100%; height: 1px; background-color: var(--orange);"></p>
+    <p class="page-divider"></p>
 
-    <div style="padding: 0 10px 0 10px;">
+    <div class="page-content">
       <h1>Смена пароля</h1>
       <p v-if="mustChangePassword" class="warning">
         Вы вошли с временным паролем. Чтобы продолжить работу, задайте новый пароль.
@@ -41,7 +41,7 @@
         </button>
       </form>
       <p v-if="error" class="error">{{ error }}</p>
-      <button type="button" style="margin-top: 10px;" :disabled="loading" @click="logout">Выйти</button>
+      <button type="button" class="page-secondary-btn" :disabled="loading" @click="logout">Выйти</button>
     </div>
   </div>
 </template>

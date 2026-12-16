@@ -18,7 +18,6 @@
       </div>
       <button class="mainBodySettings-header-button" @click="deleteStatisticItem">
         <svg class="icon-settings close" viewBox="0 0 66 66" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <circle class="hover-bg" cx="33" cy="33" r="31" fill="#CC0000" opacity="0"/>
           <circle cx="33" cy="33" r="31" fill="#FF4747"/>
           <circle cx="33" cy="33" r="31" stroke="#FF4747" stroke-width="3"/>
           <line x1="21" y1="21" x2="45" y2="45" stroke="#E0DFE7" stroke-width="6" stroke-linecap="round"/>
@@ -144,9 +143,9 @@
 <script>
 import logger from '../store/modules/logger.js';
 import { mapActions } from 'vuex';
+import { SAVE_PERIODS, formatPeriodLabel } from '@/utils/savePeriod';
 import { formatDate} from '@/utils/timeUtils';
 
-const PERIODS = [0, 5, 15, 30, 60, 120, 180, 300, 720, 1440, 10080, 302400];
 
 export default {
   name: 'MainBodyStatistic',
@@ -171,7 +170,7 @@ export default {
 
   computed: {
     savePeriodLabel() {
-      return this.formatPeriodLabel(this.statisticData.savePeriod);
+      return formatPeriodLabel(this.statisticData.savePeriod);
     },
     sensityRateDisplay() {
       const v = this.statisticData.sensityRate;
@@ -214,18 +213,6 @@ export default {
       });
 
   },
-  formatPeriodLabel(period) {
-    if (period === 0) return 'При отклонении';
-    if (period === 60) return '1 час';
-    if (period === 120) return '2 часа';
-    if (period === 180) return '3 часа';
-    if (period === 300) return '5 часов';
-    if (period === 720) return '12 часов';
-    if (period === 1440) return '1 сутки';
-    if (period === 10080) return '1 неделя';
-    if (period === 302400) return '1 месяц';
-    return `${period} мин`;
-  },
   cycleSavePeriod(event) {
     event.stopPropagation();
     this.$emit('field-selected', { statisticId: this.statisticData.id, field: 'savePeriod' });
@@ -233,9 +220,9 @@ export default {
     
     
     const current = this.statisticData.savePeriod;
-    const currentIndex = PERIODS.indexOf(current);
-    const nextIndex = (currentIndex + 1) % PERIODS.length;
-    const nextPeriod = PERIODS[nextIndex];
+    const currentIndex = SAVE_PERIODS.indexOf(current);
+    const nextIndex = (currentIndex + 1) % SAVE_PERIODS.length;
+    const nextPeriod = SAVE_PERIODS[nextIndex];
     
     this.updatePayloadData({
       id: this.statisticData.id,

@@ -4,9 +4,9 @@
     <div class="header-bottom">
       <TopNav />
     </div>
-    <p style="width: 100%; height: 1px; background-color: var(--orange);"></p>
+    <p class="page-divider"></p>
 
-    <div style="padding: 0 10px 0 10px;">
+    <div class="page-content">
       <h1>Авторизация</h1>
       <p v-if="!isConnected" class="warning">Нет соединения с сервером — идёт подключение…</p>
       <form @submit.prevent="login">

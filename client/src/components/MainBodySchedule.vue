@@ -92,7 +92,9 @@ import { extractTimePart, getTimeLimits } from '@/utils/timeFieldEditor';
 
 export default {
   name: 'MainBodySchedule',
-  
+
+  emits: ['getDataScheduleItem', 'field-selected', 'delete-schedule'],
+
   props: {
     visible: {
       type: Boolean,
