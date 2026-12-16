@@ -302,11 +302,17 @@ nav a.router-link-exact-active {
 }
 
 .sensor-card.selected {
+  position: relative;
+  z-index: 1;                 /* увеличенная плашка поверх соседних */
   border-color: var(--orange);
   background-color: var(--glass-strong);
+  transform: scale(1.1);
 }
 .sensor-card:active {
   transform: scale(0.98);
+}
+.sensor-card.selected:active {
+  transform: scale(1.08);
 }
 
 /* Круглая подложка иконки */

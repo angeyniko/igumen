@@ -821,6 +821,7 @@ test('parseMoscowDate: 21:22:38 МСК = 18:22:38 UTC', () => {
 - Страницы вне главного экрана (вход, профиль, смена пароля, 403): разделитель `.page-divider`, отступы `.page-content`, вторичная кнопка `.page-secondary-btn`.
   **Inline-стили (`style="…"`) в шаблонах не использовать**; динамические `:style` — только для вычисляемых значений (позиция меню, размер иконки)
 - Каркас: `.app` занимает ровно экран (`height: 100dvh`), шапка `.header` — по содержимому, прокручивается только `.body` (`min-height: 0; overflow-y: auto`)
+- Выделенная плашка `.sensor-card.selected`: оранжевая рамка, `--glass-strong` и увеличение `scale(1.1)` поверх соседних (`z-index: 1`)
 - Hover у плашки — только в `@media (hover: hover)` и не у выбранной (`.sensor-card:not(.selected):hover`); на сенсорных экранах hover не задаётся
 - Hover круглых кнопок «добавить/закрыть» (`.icon-settings`) — `transform` + `filter` в CSS; невидимые SVG-слои для hover в разметку не добавлять
 - `public/` содержит только `index.html`, `manifest.json`, `favicon.ico`, `webicons/`. Второго CSS-файла в `public/` нет: все стили — в `mainStyle.css`.
