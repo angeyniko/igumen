@@ -304,7 +304,7 @@ export default {
         if (router.currentRoute.value.name !== 'Login') {
           router.push('/login');
         }
-      } else if (code === 'FORBIDDEN') {
+      } else if (code === 'FORBIDDEN' || code === 'FORBIDDEN_DID') {
         dispatch('popup/show', {
           message: payload?.message || 'Недостаточно прав для этой операции',
           type: 'error',

@@ -1,4 +1,5 @@
 // store/modules/websocket.js
+import { markRaw } from 'vue';
 import logger from './logger';
 
 const RECONNECT_BASE = 1000;    // 1 c
@@ -74,7 +75,9 @@ export default {
   }),
 
   mutations: {
-    SET_SOCKET(state, socket) { state.socket = socket; },
+    // markRaw: сокет не должен становиться реактивным прокси, иначе
+    // сравнение state.socket === socket в onclose всегда ложно.
+    SET_SOCKET(state, socket) { state.socket = socket ? markRaw(socket) : null; },
     SET_CONNECTED(state, v) { state.connected = !!v; },
     SET_RECONNECT_ATTEMPTS(state, n) { state.reconnectAttempts = n; },
     SET_EXPLICIT_DISCONNECT(state, v) { state.explicitDisconnect = v; },
@@ -199,7 +202,7 @@ export default {
     // После обрыва сервер «забыл» сессию — восстанавливаем по JWT
     // и перезапрашиваем данные, которые могли измениться за время обрыва.
     async onReconnected({ rootState, dispatch }) {
-      if (!rootState.auth.token) return;
+      if (!rootState.auth?.token) return;
       try {
         const user = await dispatch('auth/resume', null, { root: true });
         if (user) await dispatch('config/refreshConfig', null, { root: true });
