@@ -245,6 +245,11 @@ function checkMessageAccess(clientId, type, request, name) {
     clearSession(clientId);
     return { ok: false, code: 'TIMEOUT', message: 'Сессия истекла' };
   }
+  // Пока временный пароль не сменён, доступны только auth-запросы
+  // (changePassword, logout, refresh).
+  if (s.mustChangePassword) {
+    return { ok: false, code: 'MUST_CHANGE_PASSWORD', message: 'Необходимо сменить пароль' };
+  }
   if (!hasLevel(clientId, type, request)) {
     logger.logErrorMessage(`[auth] - FORBIDDEN: ${s.username} (level=${s.level}) -> ${type}/${request}`);
     return { ok: false, code: 'FORBIDDEN', message: 'Недостаточно прав' };

@@ -11,6 +11,10 @@ jest.mock('@/store/modules/websocket', () => ({
   }
 }));
 
+// handleAccessError делает динамический import роутера
+const mockRouter = { push: jest.fn(), currentRoute: { value: { name: 'Home' } } };
+jest.mock('@/router/routes.js', () => ({ __esModule: true, default: mockRouter }));
+
 // clearSession сбрасывает данные других модулей — подставляем заглушки
 const resetSessionData = jest.fn();
 const configReset = jest.fn();
@@ -153,5 +157,21 @@ describe('🛡️ Vuex Auth Module', () => {
     expect(localStorage.getItem('roomKey')).toBeNull();
     expect(resetSessionData).toHaveBeenCalled();
     expect(configReset).toHaveBeenCalled();
+  });
+
+  describe('handleAccessError: MUST_CHANGE_PASSWORD', () => {
+    test('переводит на страницу смены пароля, не завершая сессию', async () => {
+      store.commit('auth/AUTH_SUCCESS', { token: 't', user: { username: 'u' }, dID: 'd', level: 1 });
+      mockRouter.currentRoute.value.name = 'Home';
+      await store.dispatch('auth/handleAccessError', { code: 'MUST_CHANGE_PASSWORD' });
+      expect(mockRouter.push).toHaveBeenCalledWith('/change-password');
+      expect(store.state.auth.token).toBe('t');
+    });
+
+    test('не переходит повторно, если уже на странице смены пароля', async () => {
+      mockRouter.currentRoute.value.name = 'ChangePassword';
+      await store.dispatch('auth/handleAccessError', { code: 'MUST_CHANGE_PASSWORD' });
+      expect(mockRouter.push).not.toHaveBeenCalled();
+    });
   });
 });

@@ -86,9 +86,9 @@ describe('navigationGuard', () => {
   });
 
   /** Создаёт свежую копию navigationGuard с подменённым store */
-  function makeGuard({ isAuthenticated, level }) {
+  function makeGuard({ isAuthenticated, level, mustChangePassword = false }) {
     jest.doMock('@/store', () => ({
-      getters: { isAuthenticated, level },
+      getters: { isAuthenticated, level, 'auth/mustChangePassword': mustChangePassword },
     }));
     const { navigationGuard } = require('@/router/routes');
     return navigationGuard;
@@ -126,13 +126,31 @@ describe('navigationGuard', () => {
     expect(next).toHaveBeenCalledWith('/login');
   });
 
-  // test('сохраняет redirectPath в localStorage при редиректе на /login', () => {
-  //   // ИСПРАВЛЕНО: оригинальный тест не проверял эту важную побочную логику гарда
-  //   const guard = makeGuard({ isAuthenticated: false, level: 0 });
-  //   const next  = jest.fn();
-  //   guard(makeTo('/dashboard', { requiresAuth: true }), {}, next);
-  //   expect(localStorageMock.setItem).toHaveBeenCalledWith('redirectPath', '/dashboard');
-  // });
+  test('сохраняет redirectPath в localStorage при редиректе на /login', () => {
+    const guard = makeGuard({ isAuthenticated: false, level: 0 });
+    const next  = jest.fn();
+    const spy = jest.spyOn(Storage.prototype, 'setItem');
+    guard(makeTo('/dashboard', { requiresAuth: true }), {}, next);
+    expect(spy).toHaveBeenCalledWith('redirectPath', '/dashboard');
+    spy.mockRestore();
+  });
+
+  // ── Обязательная смена временного пароля ──
+
+  test('перенаправляет на /change-password, пока не сменён временный пароль', () => {
+    const guard = makeGuard({ isAuthenticated: true, level: 3, mustChangePassword: true });
+    const next  = jest.fn();
+    guard(makeTo('/', { requiresAuth: true, requiredLevel: 1 }), {}, next);
+    expect(next).toHaveBeenCalledWith('/change-password');
+  });
+
+  test('пропускает на страницу смены пароля при mustChangePassword', () => {
+    const guard = makeGuard({ isAuthenticated: true, level: 1, mustChangePassword: true });
+    const next  = jest.fn();
+    const to = { ...makeTo('/change-password', { requiresAuth: true, requiredLevel: 1 }), name: 'ChangePassword' };
+    guard(to, {}, next);
+    expect(next).toHaveBeenCalledWith();
+  });
 
   // ── Редирект на /access-denied ──
 

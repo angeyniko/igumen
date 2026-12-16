@@ -219,9 +219,11 @@ async function verifyCredentials(username, password) {
 }
 
 // ── запись ──────────────────────────────────────────────────────────────
-// Сигнатура: registerUser(username, password, level, dID?, sourceName?)
+// Сигнатура: registerUser(username, password, level, dID?, sourceName?, options?)
 // Если dID не передан — выводится из username как "<username>_base".
-async function registerUser(username, password, level, dID, sourceName) {
+// Пароль, заданный администратором, считается временным: по умолчанию
+// пользователь обязан сменить его при первом входе (options.mustChangePassword).
+async function registerUser(username, password, level, dID, sourceName, { mustChangePassword = true } = {}) {
   username = String(username || '').trim();
   const lvl = parseInt(level, 10);
 
@@ -251,7 +253,7 @@ async function registerUser(username, password, level, dID, sourceName) {
       dID: finalDID,
       dataSourceName: finalSource,
       tokenVersion: 0,
-      mustChangePassword: false,
+      mustChangePassword: !!mustChangePassword,
       createdAt: new Date().toISOString(),
     };
     data.users.push(user);
@@ -271,6 +273,9 @@ async function changePassword(username, oldPassword, newPassword) {
   const current = await verifyCredentials(username, oldPassword);
   if (!current) throw authError('BAD_PASSWORD', 'Текущий пароль неверен');
   checkPasswordPolicy(newPassword);
+  if (newPassword === oldPassword) {
+    throw authError('SAME_PASSWORD', 'Новый пароль должен отличаться от текущего');
+  }
   const hash = await bcrypt.hash(newPassword, cfg.BCRYPT_ROUNDS);
   return mutate((data) => {
     const u = data.users.find((x) => x.id === current.id);
@@ -311,6 +316,7 @@ async function changeUserDID(username, newDID, sourceName) {
 }
 
 // Сброс пароля администратором (используется scripts/authAdmin.js).
+// Новый пароль временный: при следующем входе его нужно сменить.
 async function setPassword(username, newPassword) {
   checkPasswordPolicy(newPassword);
   const hash = await bcrypt.hash(newPassword, cfg.BCRYPT_ROUNDS);
@@ -319,6 +325,7 @@ async function setPassword(username, newPassword) {
     if (!u) throw authError('NO_USER', 'Пользователь не найден');
     u.password = hash;
     u.tokenVersion = (u.tokenVersion || 0) + 1;
+    u.mustChangePassword = true;
     return toPublic(u);
   });
 }

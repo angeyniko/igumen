@@ -6,11 +6,12 @@ const namespaced = (store, ns) => ({
   context: { dispatch: (action, ...args) => store.dispatch(`${ns}${action}`, ...args) },
 });
 
-function makeStore({ isAuthenticated = false, dispatchImpl } = {}) {
+function makeStore({ isAuthenticated = false, mustChangePassword = false, dispatchImpl } = {}) {
   const store = {
     dispatch: jest.fn(dispatchImpl || (() => Promise.resolve())),
     getters: {
       isAuthenticated,
+      'auth/mustChangePassword': mustChangePassword,
       'popup/popupIsVisible': false,
       'popup/popupMessage': '',
       'popup/popupType': 'info',
@@ -50,6 +51,14 @@ describe('App.vue', () => {
     await flushPromises();
     const actions = store.dispatch.mock.calls.map(([a]) => a);
     expect(actions).toEqual(['initializeSetpointsManager', 'config/initialize']);
+  });
+
+  it('не инициализирует сессию, пока не сменён временный пароль', async () => {
+    const store = makeStore({ isAuthenticated: true, mustChangePassword: true });
+    mountApp(store);
+    await flushPromises();
+    expect(store.dispatch).not.toHaveBeenCalledWith('initializeSetpointsManager');
+    expect(store.dispatch).not.toHaveBeenCalledWith('config/initialize');
   });
 
   it('показывает предупреждение, если конфигурация не загрузилась', async () => {

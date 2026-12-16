@@ -9,8 +9,8 @@ let seq = 0;
 const nextClient = () => `client-${++seq}`;
 
 beforeAll(async () => {
-  await userStore.registerUser('alice', 'alice-pass-1', 1, 'alice_home');
-  await userStore.registerUser('admin', 'admin-pass-1', 3, 'admin_home');
+  await userStore.registerUser('alice', 'alice-pass-1', 1, 'alice_home', undefined, { mustChangePassword: false });
+  await userStore.registerUser('admin', 'admin-pass-1', 3, 'admin_home', undefined, { mustChangePassword: false });
 });
 
 describe('loginUser', () => {
@@ -127,5 +127,53 @@ describe('счётчик неудачных попыток', () => {
     auth._loginAttempts.get('u:carol').first = Date.now() - cfg.LOGIN_WINDOW_MS - 1;
     auth.cleanupSessions();
     expect(auth._loginAttempts.has('u:carol')).toBe(false);
+  });
+});
+
+describe('обязательная смена пароля', () => {
+  test('пользователь, созданный администратором, обязан сменить пароль', async () => {
+    const res = await userStore.registerUser('dave', 'dave-temp-1', 1, 'dave_home');
+    expect(res.user.mustChangePassword).toBe(true);
+  });
+
+  test('до смены пароля get/post запрещены, auth-запросы разрешены', async () => {
+    const id = nextClient();
+    const login = await auth.loginUser(id, 'dave', 'dave-temp-1', '10.5.0.1');
+    expect(login.mustChangePassword).toBe(true);
+
+    expect(auth.checkMessageAccess(id, 'get', 'config', 'dave_home'))
+      .toMatchObject({ ok: false, code: 'MUST_CHANGE_PASSWORD' });
+    expect(auth.checkMessageAccess(id, 'post', 'setpoints', 'dave_home'))
+      .toMatchObject({ ok: false, code: 'MUST_CHANGE_PASSWORD' });
+    expect(auth.checkMessageAccess(id, 'auth', 'changePassword')).toEqual({ ok: true });
+    expect(auth.checkMessageAccess(id, 'auth', 'logout')).toEqual({ ok: true });
+  });
+
+  test('новый пароль должен отличаться от текущего', async () => {
+    const id = nextClient();
+    await auth.loginUser(id, 'dave', 'dave-temp-1', '10.5.0.2');
+    const res = await auth.changeOwnPassword(id, 'dave-temp-1', 'dave-temp-1');
+    expect(res.code).toBe('SAME_PASSWORD');
+  });
+
+  test('после смены пароля доступ открывается', async () => {
+    const id = nextClient();
+    await auth.loginUser(id, 'dave', 'dave-temp-1', '10.5.0.3');
+    const res = await auth.changeOwnPassword(id, 'dave-temp-1', 'dave-new-pass-1');
+    expect(res.token).toBeDefined();
+    expect(auth.checkMessageAccess(id, 'get', 'config', 'dave_home')).toEqual({ ok: true });
+
+    const again = nextClient();
+    const login = await auth.loginUser(again, 'dave', 'dave-new-pass-1', '10.5.0.4');
+    expect(login.mustChangePassword).toBe(false);
+  });
+
+  test('сброс пароля администратором снова требует смены', async () => {
+    await userStore.setPassword('dave', 'dave-reset-1');
+    const id = nextClient();
+    const login = await auth.loginUser(id, 'dave', 'dave-reset-1', '10.5.0.5');
+    expect(login.mustChangePassword).toBe(true);
+    expect(auth.checkMessageAccess(id, 'get', 'config', 'dave_home'))
+      .toMatchObject({ code: 'MUST_CHANGE_PASSWORD' });
   });
 });

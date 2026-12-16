@@ -123,12 +123,3 @@ export default {
 };
 </script>
 
-<style scoped>
-.error {
-  color: red;
-  margin-top: 10px;
-}
-.warning {
-  color: var(--orange, #d97706);
-}
-</style>
