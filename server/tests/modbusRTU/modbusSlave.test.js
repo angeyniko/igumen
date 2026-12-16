@@ -12,6 +12,14 @@
  */
 
 // Мокаем modbus-serial ДО импорта модуля
+jest.mock('../../services/logger.js', () => ({
+  initLogging: jest.fn(),
+  logDevMessage: jest.fn(),
+  logInfoMessage: jest.fn(),
+  logWarnMessage: jest.fn(),
+  logErrorMessage: jest.fn(),
+}));
+
 jest.mock('modbus-serial', () => {
   const EventEmitter = require('events');
 

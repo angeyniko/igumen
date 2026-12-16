@@ -1,5 +1,6 @@
 // tests/unit/wsManager.test.js
 const wsManager = require('../../classes/wsManager');
+require('../../services/logger.js').initLogging('dev');
 
 // Выносим тестовые данные в отдельные константы
 const TEST_DATA = {
@@ -1345,7 +1346,7 @@ describe('WsManager', () => {
             expect(updatedConnection.meta.lastActivity).toBe(0);
         });
 
-        test('should handle empty string as dID', () => {
+        test('should not overwrite dID with empty string', () => {
             // Arrange
             const { clientId } = TestHelpers.createDashboardConnection(wsManager, {
             options: { dID: 'original-did' }
@@ -1356,11 +1357,11 @@ describe('WsManager', () => {
             
             // Assert
             const updatedConnection = wsManager.VUE_connections.get(clientId);
-            expect(updatedConnection.dID).toBe('');
+            expect(updatedConnection.dID).toBe('original-did');
             // meta.dID может не обновляться, проверяем только основное поле
         });
 
-        test('should handle null dID', () => {
+        test('should not overwrite dID with null', () => {
             // Arrange
             const { clientId } = TestHelpers.createDashboardConnection(wsManager, {
             options: { dID: 'original-did' }
@@ -1371,7 +1372,7 @@ describe('WsManager', () => {
             
             // Assert
             const updatedConnection = wsManager.VUE_connections.get(clientId);
-            expect(updatedConnection.dID).toBe(null);
+            expect(updatedConnection.dID).toBe('original-did');
             // meta.dID может не обновляться, проверяем только основное поле
         });
 
@@ -1707,7 +1708,7 @@ describe('WsManager', () => {
         
         expect(() => {
         wsManager.removeConnection('INVALID_COLLECTION', clientId);
-        }).toThrow();
+        }).not.toThrow();
         
         // ИЛИ: если функция не должна бросать ошибку, проверяем что соединение осталось
         expect(wsManager.VUE_connections.has(clientId)).toBe(true);
@@ -1750,8 +1751,8 @@ describe('WsManager', () => {
         
         // Assert
         expect(removeConnectionSpy).toHaveBeenCalledTimes(2);
-        expect(removeConnectionSpy).toHaveBeenCalledWith('VUE_connections', connections[0].clientId);
-        expect(removeConnectionSpy).toHaveBeenCalledWith('VUE_connections', connections[1].clientId);
+        expect(removeConnectionSpy).toHaveBeenCalledWith('VUE_connections', connections[0].clientId, expect.objectContaining({ force: true }));
+        expect(removeConnectionSpy).toHaveBeenCalledWith('VUE_connections', connections[1].clientId, expect.objectContaining({ force: true }));
         
         removeConnectionSpy.mockRestore();
         });
@@ -1864,7 +1865,7 @@ describe('WsManager', () => {
         
         // Делаем соединение неактивным
         const connection = wsManager.VUE_connections.get(clientId);
-        connection.meta.isAlive = false;
+        connection.ws.readyState = 3; // CLOSED
         
         // Act
         const result = wsManager.getConnection('VUE_connections', clientId);
@@ -1902,35 +1903,6 @@ describe('WsManager', () => {
         expect(result).toBeNull();
         });
 
-        test('should log detailed connection information', () => {
-        // Arrange
-        const { ws, clientId } = TestHelpers.createDashboardConnection(wsManager, {
-            options: { dID: 'logging-device', key: 'test-key' }
-        });
-        
-        const consoleLogSpy = jest.spyOn(console, 'log');
-        
-        // Act
-        wsManager.getConnection('VUE_connections', clientId);
-        
-        // Assert
-        expect(consoleLogSpy).toHaveBeenCalledWith(
-            expect.stringContaining('[WsManager] - getConnection - 📋 Информация о клиенте:')
-        );
-        
-        // Проверяем что логируются ключевые детали
-        const logCalls = consoleLogSpy.mock.calls;
-        const hasClientInfo = logCalls.some(call => 
-            call[0] && typeof call[0] === 'string' && call[0].includes('ID клиента:')
-        );
-        
-        expect(hasClientInfo).toBe(true);
-        
-        consoleLogSpy.mockRestore();
-        });
-    });
-
-    describe('Интеграция с другими функциями', () => {
         test('returned connection should be usable for sending messages', () => {
         // Arrange
         const { ws, clientId } = TestHelpers.createDashboardConnection(wsManager);
@@ -2059,7 +2031,7 @@ describe('WsManager', () => {
         
         // Делаем одно соединение неактивным
         const inactiveConn = wsManager.VUE_connections.get(inactiveConnection.clientId);
-        inactiveConn.meta.isAlive = false;
+        inactiveConn.ws.readyState = 3; // CLOSED
         
         // Act
         const result = wsManager.getUserConnections('VUE_connections', dID);
@@ -2270,7 +2242,7 @@ describe('WsManager', () => {
         
         // Делаем соединение неактивным
         const connection = wsManager.VUE_connections.get(clientId);
-        connection.meta.isAlive = false;
+        connection.ws.readyState = 3; // CLOSED
         
         // Act - получаем соединения после изменения
         const connectionsAfter = wsManager.getUserConnections('VUE_connections', dID);
@@ -2386,7 +2358,7 @@ describe('WsManager', () => {
             // Делаем соединения неактивными
             inactiveConnections.forEach(({ clientId }) => {
             const connection = wsManager.VUE_connections.get(clientId);
-            connection.meta.isAlive = false;
+            connection.ws.readyState = 3; // CLOSED
             });
             
             // Act
@@ -2470,7 +2442,7 @@ describe('WsManager', () => {
         
         // Делаем соединение неактивным
         const connection = wsManager.VUE_connections.get(clientId);
-        connection.meta.isAlive = false;
+        connection.ws.readyState = 3; // CLOSED
         
         // Act
         const result = wsManager.sendToConnection(
@@ -2733,7 +2705,7 @@ describe('WsManager', () => {
         
         // Assert
         expect(result).toBe(false);
-        expect(removeConnectionSpy).toHaveBeenCalledWith('VUE_connections', clientId);
+        expect(removeConnectionSpy).toHaveBeenCalledWith('VUE_connections', clientId, { force: true });
         
         removeConnectionSpy.mockRestore();
         });
@@ -2995,8 +2967,8 @@ describe('WsManager', () => {
         wsManager.startHeartbeat('VUE_connections', 100, 200);
         
         // Assert
-        expect(wsManager.heartbeatInterval).toBeDefined();
-        expect(typeof wsManager.heartbeatInterval.unref).toBe('function');
+        expect(wsManager.heartbeatIntervals.get('VUE_connections')).toBeDefined();
+        expect(typeof wsManager.heartbeatIntervals.get('VUE_connections').unref).toBe('function');
         });
 
         test('should start heartbeat interval for nodeRED connections', () => {
@@ -3007,7 +2979,7 @@ describe('WsManager', () => {
         wsManager.startHeartbeat('nRED_connections', 150, 300);
         
         // Assert
-        expect(wsManager.heartbeatInterval).toBeDefined();
+        expect(wsManager.heartbeatIntervals.get('nRED_connections')).toBeDefined();
         });
 
         test('should clear existing interval before starting new one', () => {
@@ -3016,14 +2988,14 @@ describe('WsManager', () => {
         
         // Запускаем первый интервал
         wsManager.startHeartbeat('VUE_connections', 100, 200);
-        const firstInterval = wsManager.heartbeatInterval;
+        const firstInterval = wsManager.heartbeatIntervals.get('VUE_connections');
         
         // Act - запускаем второй интервал
         wsManager.startHeartbeat('VUE_connections', 200, 400);
         
         // Assert
-        expect(wsManager.heartbeatInterval).toBeDefined();
-        expect(wsManager.heartbeatInterval).not.toBe(firstInterval);
+        expect(wsManager.heartbeatIntervals.get('VUE_connections')).toBeDefined();
+        expect(wsManager.heartbeatIntervals.get('VUE_connections')).not.toBe(firstInterval);
         });
 
         test('should log heartbeat start with parameters', () => {
@@ -3050,7 +3022,7 @@ describe('WsManager', () => {
         wsManager.startHeartbeat('VUE_connections');
         
         // Assert
-        expect(wsManager.heartbeatInterval).toBeDefined();
+        expect(wsManager.heartbeatIntervals.get('VUE_connections')).toBeDefined();
         });
     });
 
@@ -3122,7 +3094,7 @@ describe('WsManager', () => {
         wsManager.startHeartbeat('VUE_connections', 1, 10);
         
         // Assert
-        expect(wsManager.heartbeatInterval).toBeDefined();
+        expect(wsManager.heartbeatIntervals.get('VUE_connections')).toBeDefined();
         
         // Cleanup
         wsManager.stopHeartbeat();
@@ -3136,7 +3108,7 @@ describe('WsManager', () => {
         wsManager.startHeartbeat('VUE_connections', 3600000, 7200000); // 1 hour, 2 hours
         
         // Assert
-        expect(wsManager.heartbeatInterval).toBeDefined();
+        expect(wsManager.heartbeatIntervals.get('VUE_connections')).toBeDefined();
         
         // Cleanup
         wsManager.stopHeartbeat();
@@ -3261,7 +3233,7 @@ describe('WsManager', () => {
         // Arrange
         const { ws, clientId } = TestHelpers.createDashboardConnection(wsManager);
         wsManager.startHeartbeat('VUE_connections', 100, 200);
-        expect(wsManager.heartbeatInterval).toBeDefined();
+        expect(wsManager.heartbeatIntervals.get('VUE_connections')).toBeDefined();
         
         const consoleLogSpy = jest.spyOn(console, 'log');
         
@@ -3269,7 +3241,7 @@ describe('WsManager', () => {
         wsManager.stopHeartbeat();
         
         // Assert
-        expect(wsManager.heartbeatInterval).toBeNull();
+        expect(wsManager.heartbeatIntervals.has('VUE_connections')).toBe(false);
         expect(consoleLogSpy).toHaveBeenCalledWith(
             expect.stringContaining('[WsManager] - Heartbeat stopped')
         );
@@ -3279,7 +3251,7 @@ describe('WsManager', () => {
 
         test('should not throw error when no heartbeat is running', () => {
         // Arrange
-        wsManager.heartbeatInterval = null;
+        wsManager.heartbeatIntervals.clear();
         
         // Act & Assert
         expect(() => {
@@ -3298,7 +3270,7 @@ describe('WsManager', () => {
         wsManager.stopHeartbeat();
         
         // Assert
-        expect(wsManager.heartbeatInterval).toBeNull();
+        expect(wsManager.heartbeatIntervals.has('VUE_connections')).toBe(false);
         });
     });
 
@@ -3333,7 +3305,7 @@ describe('WsManager', () => {
         wsManager.startHeartbeat('VUE_connections', 150, 300);
         
         // Assert
-        expect(wsManager.heartbeatInterval).toBeDefined();
+        expect(wsManager.heartbeatIntervals.get('VUE_connections')).toBeDefined();
         
         // Cleanup
         wsManager.stopHeartbeat();
@@ -3391,7 +3363,7 @@ describe('WsManager', () => {
         // Arrange
         const { ws, clientId } = TestHelpers.createDashboardConnection(wsManager);
         wsManager.startHeartbeat('VUE_connections', 100, 200);
-        expect(wsManager.heartbeatInterval).toBeDefined();
+        expect(wsManager.heartbeatIntervals.get('VUE_connections')).toBeDefined();
         
         const stopHeartbeatSpy = jest.spyOn(wsManager, 'stopHeartbeat');
         
@@ -3400,7 +3372,7 @@ describe('WsManager', () => {
         
         // Assert
         expect(stopHeartbeatSpy).toHaveBeenCalled();
-        expect(wsManager.heartbeatInterval).toBeNull();
+        expect(wsManager.heartbeatIntervals.has('VUE_connections')).toBe(false);
         
         stopHeartbeatSpy.mockRestore();
         });
@@ -3426,7 +3398,7 @@ describe('WsManager', () => {
         // Assert
         expect(removeConnectionSpy).toHaveBeenCalledTimes(2);
         connections.forEach(({ clientId }) => {
-            expect(removeConnectionSpy).toHaveBeenCalledWith('VUE_connections', clientId);
+            expect(removeConnectionSpy).toHaveBeenCalledWith('VUE_connections', clientId, expect.objectContaining({ force: true }));
         });
         
         removeConnectionSpy.mockRestore();
@@ -3511,7 +3483,7 @@ describe('WsManager', () => {
         
         // Assert
         expect(wsManager.VUE_connections.size).toBe(0);
-        expect(wsManager.heartbeatInterval).toBeNull();
+        expect(wsManager.heartbeatIntervals.has('VUE_connections')).toBe(false);
         });
 
         test('should handle rapid consecutive cleanups', () => {

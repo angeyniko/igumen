@@ -1,167 +1,141 @@
-// configStore.test.js - исправленная версия
-const fs = require('fs').promises;
+// tests/unit/configStore.test.js
+const fs = require('fs');
 const path = require('path');
-const { writeFileSafely, readFileSafely } = require('../../services/configStore');
+const {
+  writeFileSafely,
+  readFileSafely,
+  updateConfig,
+  resolveConfigPath,
+  fileCache,
+} = require('../../services/configStore');
 
-describe('ConfigStore Service', () => {
-  const mockDID = 'thermostat-living-room';
-  const mockDataDir = process.env.DATA_DIR;
-  const mockFilePath = path.join(mockDataDir, `${mockDID}.json`);
-  
-  beforeEach(() => {
-    jest.clearAllMocks();
-    // Сбрасываем кэш перед каждым тестом
-    require('../../services/configStore').fileCache.clear();
+const DATA_DIR = process.env.DATA_DIR;
+const DID = 'test_did';
+
+beforeEach(() => {
+  fileCache.clear();
+  fs.rmSync(DATA_DIR, { recursive: true, force: true });
+});
+
+describe('resolveConfigPath', () => {
+  test('строит путь внутри DATA_DIR', () => {
+    expect(resolveConfigPath(DID, 'config')).toBe(path.resolve(DATA_DIR, `${DID}.json`));
+    expect(resolveConfigPath(DID, 'schedules')).toBe(path.resolve(DATA_DIR, `${DID}_schedules.json`));
   });
 
-  describe('writeFileSafely', () => {
-    it('должен создавать директорию если она не существует', async () => {
-      // Мокируем ENOENT ошибку для fs.access
-      fs.access.mockRejectedValueOnce({ code: 'ENOENT' });
-      fs.mkdir.mockResolvedValueOnce();
-      fs.writeFile.mockResolvedValueOnce();
-      fs.rename.mockResolvedValueOnce();
+  test.each(['../package', '../../etc/passwd', 'a/b', '', '..', 'a b', '__proto__/x'])(
+    'отклоняет недопустимый dID %p',
+    (dID) => {
+      expect(() => resolveConfigPath(dID, 'config')).toThrow(expect.objectContaining({ code: 'BAD_DID' }));
+    }
+  );
 
-      const content = JSON.stringify(global.mockConfigData.validConfig);
-      
-      await writeFileSafely(mockFilePath, content);
+  test('отклоняет недопустимое имя конфигурации', () => {
+    expect(() => resolveConfigPath(DID, '../x')).toThrow(expect.objectContaining({ code: 'BAD_CONFIG_NAME' }));
+  });
+});
 
-      expect(fs.access).toHaveBeenCalledWith(mockDataDir);
-      expect(fs.mkdir).toHaveBeenCalledWith(mockDataDir, { recursive: true });
-    });
-
-    it('должен записывать файл через временный файл', async () => {
-      fs.access.mockResolvedValueOnce();
-      fs.writeFile.mockResolvedValueOnce();
-      fs.rename.mockResolvedValueOnce();
-
-      const content = JSON.stringify(global.mockConfigData.validConfig);
-      const tempPath = `${mockFilePath}.tmp`;
-      
-      await writeFileSafely(mockFilePath, content);
-
-      expect(fs.writeFile).toHaveBeenCalledWith(tempPath, content);
-      expect(fs.rename).toHaveBeenCalledWith(tempPath, mockFilePath);
-    });
+describe('readFileSafely', () => {
+  test('создаёт config по умолчанию с лимитами, если файла нет', async () => {
+    const { data, filePath } = await readFileSafely(DID, 'config');
+    expect(data.init.dID).toBe(DID);
+    expect(data.init.limits.Default).toEqual({ low: 8, high: 36, step: 1 });
+    expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual(data);
   });
 
-  describe('readFileSafely', () => {
-    it('должен возвращать данные из кэша если файл уже загружен', async () => {
-      // Заполняем кэш напрямую
-      const cache = require('../../services/configStore').fileCache;
-      cache.set(mockFilePath, global.mockConfigData.validConfig);
-
-      const result = await readFileSafely(mockDID);
-      
-      expect(fs.readFile).not.toHaveBeenCalled();
-      expect(result.data).toEqual(global.mockConfigData.validConfig);
-    });
-
-    it('должен читать файл с диска если нет в кэше', async () => {
-      fs.access.mockResolvedValueOnce();
-      fs.readFile.mockResolvedValueOnce(JSON.stringify(global.mockConfigData.validConfig));
-
-      const result = await readFileSafely(mockDID);
-
-      expect(fs.readFile).toHaveBeenCalledWith(mockFilePath, 'utf8');
-      expect(result.data).toEqual(global.mockConfigData.validConfig);
-    });
-
-    it('должен создавать файл с начальными данными если файл не существует', async () => {
-      fs.access.mockResolvedValueOnce();
-      fs.readFile.mockRejectedValueOnce({ code: 'ENOENT' });
-
-      const result = await readFileSafely(mockDID);
-
-      expect(result.data.init.dID).toBe(mockDID);
-      expect(result.data.init.limits.Default).toEqual(
-        global.mockConfigData.defaultConfig.init.limits.Default
-      );
-    });
-
-    it('должен обрабатывать ошибки парсинга JSON', async () => {
-      fs.access.mockResolvedValueOnce();
-      fs.readFile.mockResolvedValueOnce('invalid json content');
-
-      const result = await readFileSafely(mockDID);
-
-      expect(result.data.init.dID).toBe(mockDID);
-      expect(result.dataDir).toBe(mockDataDir);
-      expect(result.filePath).toBe(mockFilePath);
-    });
-
-    it('должен возвращать dataDir и filePath в ответе', async () => {
-      fs.access.mockResolvedValueOnce();
-      fs.readFile.mockRejectedValueOnce({ code: 'ENOENT' });
-
-      const result = await readFileSafely(mockDID);
-
-      expect(result.dataDir).toBe(mockDataDir);
-      expect(result.filePath).toBe(mockFilePath);
-      expect(result.data.init.dID).toBe(mockDID);
-    });
+  test('создаёт пустой объект для schedules', async () => {
+    const { data } = await readFileSafely(DID, 'schedules');
+    expect(data).toEqual({});
   });
 
-  describe('Интеграционные тесты', () => {
-    it('должен корректно работать цикл запись-чтение', async () => {
-      fs.access.mockResolvedValue();
-      fs.writeFile.mockResolvedValue();
-      fs.rename.mockResolvedValue();
-      fs.readFile.mockResolvedValue(JSON.stringify(global.mockConfigData.minimalConfig));
-
-      const testData = global.mockConfigData.minimalConfig;
-      const content = JSON.stringify(testData);
-      
-      await writeFileSafely(mockFilePath, content);
-      const result = await readFileSafely(mockDID);
-      
-      expect(result.data).toEqual(testData);
-    });
-
-    it('должен использовать кэш для повторных чтений', async () => {
-      fs.access.mockResolvedValueOnce();
-      fs.readFile.mockResolvedValueOnce(JSON.stringify(global.mockConfigData.validConfig));
-
-      const result1 = await readFileSafely(mockDID);
-      const result2 = await readFileSafely(mockDID);
-
-      expect(fs.readFile).toHaveBeenCalledTimes(1);
-      expect(result1.data).toEqual(result2.data);
-    });
+  test('отдаёт копию: изменение результата не меняет кэш', async () => {
+    const first = await readFileSafely(DID, 'config');
+    first.data.injected = true;
+    const second = await readFileSafely(DID, 'config');
+    expect(second.data.injected).toBeUndefined();
   });
 
-  describe('Обработка ошибок', () => {
-    it('должен пробрасывать ошибки кроме ENOENT при создании директории', async () => {
-      fs.access.mockRejectedValueOnce(new Error('Permission denied'));
-      
-      await expect(writeFileSafely(mockFilePath, '{}'))
-        .rejects
-        .toThrow('Permission denied');
-    });
-
-    it('должен пробрасывать ошибки при записи файла', async () => {
-      fs.access.mockResolvedValueOnce();
-      fs.writeFile.mockRejectedValueOnce(new Error('File system error'));
-
-      await expect(writeFileSafely(mockFilePath, '{}'))
-        .rejects
-        .toThrow('File system error');
-    });
+  test('не читает файлы вне DATA_DIR', async () => {
+    await expect(readFileSafely('../package', 'config')).rejects.toMatchObject({ code: 'BAD_DID' });
   });
 
-  describe('Тестирование с разными device IDs', () => {
-    const testDeviceIDs = ['device-1', 'device-2', 'device-3'];
-    
-    testDeviceIDs.forEach((deviceId) => {
-      it(`должен работать с device ID: ${deviceId}`, async () => {
-        fs.access.mockResolvedValueOnce();
-        fs.readFile.mockRejectedValueOnce({ code: 'ENOENT' });
+  test('сохраняет копию повреждённого файла и создаёт файл по умолчанию', async () => {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const filePath = path.join(DATA_DIR, `${DID}_statistics.json`);
+    fs.writeFileSync(filePath, '{ broken');
 
-        const result = await readFileSafely(deviceId);
+    const { data } = await readFileSafely(DID, 'statistics');
 
-        expect(result.data.init.dID).toBe(deviceId);
-        expect(result.data.init.limits).toBeDefined();
-      });
+    expect(data).toEqual({});
+    const backups = fs.readdirSync(DATA_DIR).filter((f) => f.startsWith(`${DID}_statistics.json.corrupt-`));
+    expect(backups).toHaveLength(1);
+    expect(fs.readFileSync(path.join(DATA_DIR, backups[0]), 'utf8')).toBe('{ broken');
+  });
+});
+
+describe('writeFileSafely', () => {
+  test('пишет через временный файл и обновляет кэш', async () => {
+    const filePath = resolveConfigPath(DID, 'config');
+    await writeFileSafely(filePath, JSON.stringify({ a: 1 }));
+    expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual({ a: 1 });
+    expect(fs.existsSync(`${filePath}.tmp`)).toBe(false);
+    expect(fileCache.get(filePath)).toEqual({ a: 1 });
+  });
+
+  test('отклоняет путь вне DATA_DIR', async () => {
+    await expect(writeFileSafely(path.join(DATA_DIR, '..', 'x.json'), '{}'))
+      .rejects.toMatchObject({ code: 'BAD_PATH' });
+  });
+
+  test('не меняет кэш, если содержимое не JSON', async () => {
+    const filePath = resolveConfigPath(DID, 'config');
+    await expect(writeFileSafely(filePath, 'not json')).rejects.toThrow();
+    expect(fileCache.has(filePath)).toBe(false);
+  });
+});
+
+describe('updateConfig', () => {
+  test('записывает изменения и возвращает новые данные', async () => {
+    const { data, written } = await updateConfig(DID, 'schedules', (d) => { d.room1 = { p: [1] }; });
+    expect(written).toBe(true);
+    expect(data).toEqual({ room1: { p: [1] } });
+    const again = await readFileSafely(DID, 'schedules');
+    expect(again.data).toEqual({ room1: { p: [1] } });
+  });
+
+  test('при ошибке в mutator ничего не меняется ни на диске, ни в кэше', async () => {
+    await updateConfig(DID, 'schedules', (d) => { d.keep = true; });
+    await expect(updateConfig(DID, 'schedules', (d) => {
+      d.lost = true;
+      throw new Error('boom');
+    })).rejects.toThrow('boom');
+    const { data } = await readFileSafely(DID, 'schedules');
+    expect(data).toEqual({ keep: true });
+  });
+
+  test('skipWrite оставляет файл без изменений', async () => {
+    const res = await updateConfig(DID, 'schedules', (d) => {
+      d.x = 1;
+      return { skipWrite: true };
     });
+    expect(res.written).toBe(false);
+    expect((await readFileSafely(DID, 'schedules')).data).toEqual({});
+  });
+
+  test('параллельные изменения одного файла не теряются', async () => {
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        updateConfig(DID, 'statistics', async (d) => {
+          await new Promise((r) => setTimeout(r, Math.random() * 5));
+          d[`k${i}`] = i;
+        })
+      )
+    );
+    const { data } = await readFileSafely(DID, 'statistics');
+    expect(Object.keys(data)).toHaveLength(20);
+  });
+
+  test('отклоняет неизвестный тип конфигурации', async () => {
+    await expect(updateConfig(DID, 'users', () => {})).rejects.toMatchObject({ code: 'BAD_CONFIG_NAME' });
   });
 });
