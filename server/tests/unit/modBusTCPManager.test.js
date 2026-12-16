@@ -96,13 +96,11 @@ describe('ModbusManager + ModbusDevice (реальный TCP-сокет к мо�
     expect(device.connected).toBe(true);
   }, 10000);
 
-  test('getAllStatus отражает состояние подключённых устройств', async () => {
+  test('isConnected отражает состояние подключённых устройств', async () => {
+    expect(manager.isConnected('dev7')).toBe(false);
     manager.addDevice('dev7', { host: '127.0.0.1', port, unitId: 1, timeout: 500 });
     await waitEvent(manager, 'connect');
-
-    const status = manager.getAllStatus();
-    expect(status).toEqual([
-      expect.objectContaining({ id: 'dev7', host: '127.0.0.1', port, connected: true })
-    ]);
+    expect(manager.isConnected('dev7')).toBe(true);
+    expect(manager.hasDevice('dev7')).toBe(true);
   });
 });

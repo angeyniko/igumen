@@ -12,7 +12,6 @@ const RETRY_DELAY_MS = 5000;
 
 const messageQueue = new Map();
 const clientLocks = new Set();
-let isProcessing = false;
 
 function messageKey(message) {
   const p = message.payload || {};
@@ -34,18 +33,6 @@ function addMessageToQueue(clientId, message) {
     existing.retryCount = 0;
     logger.logDevMessage(`[messageStore] - обновлено в очереди ${clientId}: ${key}`);
   }
-}
-
-function getAllQueueMessages() {
-  const result = {};
-  messageQueue.forEach((queue, clientId) => {
-    result[clientId] = [...queue.entries()].map(([key, entry]) => ({
-      key,
-      message: entry.message,
-      retryCount: entry.retryCount,
-    }));
-  });
-  return result;
 }
 
 async function processEntry(clientId, entry) {
@@ -109,31 +96,10 @@ async function processAllQueues() {
   await Promise.all([...messageQueue.keys()].map(processClientQueue));
 }
 
-async function triggerQueueProcessing() {
-  if (isProcessing) return;
-  isProcessing = true;
-  try {
-    await processAllQueues();
-  } finally {
-    isProcessing = false;
-  }
-}
-
-function removeFromQueue(clientId, key) {
-  const clientQueue = messageQueue.get(clientId);
-  if (!clientQueue || !clientQueue.delete(key)) return;
-  logger.logDevMessage(`[messageStore] - удалено из очереди: ${key}`);
-  if (clientQueue.size === 0) messageQueue.delete(clientId);
-}
-
 module.exports = {
   MAX_RETRIES,
   RETRY_DELAY_MS,
   messageQueue,
   addMessageToQueue,
-  getAllQueueMessages,
   processAllQueues,
-  processClientQueue,
-  removeFromQueue,
-  triggerQueueProcessing,
 };

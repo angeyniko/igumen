@@ -7,12 +7,7 @@ const auth      = require('./auth');
 const wsManager = require('../classes/wsManager');
 const { assertSafeKeys, checkSetpointValue } = require('./validate');
 
-const {
-  readFileSafely,
-  updateConfig,
-  saveNamedConfig,
-  namedConfigExists,
-} = require('./configStore');
+const { readFileSafely, updateConfig } = require('./configStore');
 
 // post-запросы, которые меняют только данные сервера и не должны
 // пересылаться другим клиентам (NodeRED, другие вкладки).
@@ -397,39 +392,10 @@ const handlePost = async (clientId, data) => {
   }
 };
 
-// ── Response (от NodeRED) ───────────────────────────────────────────────
-const handleResponse = async (clientId, data) => {
-  if (data?.request !== 'config' || !data.payload) return;
-  try {
-    const dID        = data.name;
-    const configName = Object.keys(data.payload)[0];
-    const configData = data.payload[configName];
-    if (!dID || !configName) throw new Error('handleResponse: нет dID или имени конфига');
-
-    const { exists, filePath } = await namedConfigExists(dID, configName);
-    if (exists) {
-      wsManager.sendToConnection('nRED_connections', clientId, 'response', 'configExists', dID, {
-        config: configName, exists: true, filePath,
-      });
-      return;
-    }
-    await saveNamedConfig(dID, configName, configData);
-    wsManager.sendToConnection('nRED_connections', clientId, 'response', 'configSaved', dID, {
-      config: configName, filePath,
-    });
-  } catch (error) {
-    logger.logErrorMessage(`[messageHandlers] - handleResponse: ${error.message}`);
-    wsManager.sendToConnection('nRED_connections', clientId, 'error', 'configError', data.name, {
-      message: error.message, code: error.code || 'FILE_ERROR',
-    });
-  }
-};
-
 module.exports = {
   LOCAL_ONLY_POST,
   handlePostNodeRED,
   handleAuth,
   handleGet,
   handlePost,
-  handleResponse,
 };

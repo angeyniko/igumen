@@ -52,10 +52,6 @@ function validPost(message) {
   return { status: 'ok', value };
 }
 
-function validConfig() {
-  return 'ok';
-}
-
 // ─────────────────────────────────────────────────────────────────────────
 // 3. Безопасные ключи объектов
 // ─────────────────────────────────────────────────────────────────────────
@@ -146,7 +142,6 @@ function redactMessage(message) {
 
 module.exports = {
   validType,
-  validConfig,
   validPost,
   isSafeKey,
   assertSafeKeys,

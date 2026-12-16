@@ -34,10 +34,6 @@ function resolveJwtSecret() {
 // ── dID: используется в именах файлов, поэтому строго ограничиваем алфавит ──
 const DID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const isValidDID = (v) => typeof v === 'string' && DID_RE.test(v);
-function assertDID(v) {
-  if (!isValidDID(v)) throw new Error('Недопустимый dID');
-  return v;
-}
 
 // ── Таблица прав ────────────────────────────────────────────────────────
 // Минимальный permissionLevel для каждого type → request.
@@ -96,7 +92,6 @@ module.exports = {
 
   DID_RE,
   isValidDID,
-  assertDID,
 
   REQUIRED_LEVEL,
   DASH_ALLOWED_TYPES: ['auth', 'get', 'post'],        // что вообще принимаем от Vue

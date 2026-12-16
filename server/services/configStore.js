@@ -163,30 +163,11 @@ async function updateConfig(dID, typeConfig, mutator) {
   });
 }
 
-async function saveNamedConfig(dID, configName, configData) {
-  const filePath = resolveConfigPath(dID, configName);
-  await withFileLock(filePath, () => writeFileSafely(filePath, configData));
-  logger.logDevMessage(`[ConfigStore] - saveNamedConfig - ${filePath}`);
-  return { filePath };
-}
-
-async function namedConfigExists(dID, configName) {
-  const filePath = resolveConfigPath(dID, configName);
-  try {
-    await fs.access(filePath);
-    return { exists: true, filePath };
-  } catch {
-    return { exists: false, filePath };
-  }
-}
-
 module.exports = {
   CONFIG_TYPES,
   writeFileSafely,
   readFileSafely,
   updateConfig,
   fileCache,
-  saveNamedConfig,
-  namedConfigExists,
   resolveConfigPath,
 };

@@ -1,21 +1,21 @@
 'use strict';
 
-// Диагностический тест: читает все теги из modbusMap.json через Modbus TCP
+// Диагностика (запуск вручную: node tools/diagModbusPr205.js): читает все теги из modbusMap.json через Modbus TCP
 // и выводит сырые регистры и декодированные значения.
 
 const fs = require('fs');
 const path = require('path');
 
-const logger = require('../../services/logger.js');
+const logger = require('../services/logger.js');
 logger.initLogging();
 
-const { ModbusDevice } = require('../../classes/modBusTCPManager.js');
+const { ModbusDevice } = require('../classes/modBusTCPManager.js');
 
 const HOST = '192.168.10.5';
 const PORT = 502;
 const UNIT_ID = 1;
 
-const mapFile = path.join(__dirname, '../../modbusMap.json');
+const mapFile = path.join(__dirname, '../modbusMap.json');
 const map = JSON.parse(fs.readFileSync(mapFile, 'utf8'));
 
 const WIDTH = { bool: 1, uint16: 1, int16: 1, uint32: 2, int32: 2, float32: 2 };

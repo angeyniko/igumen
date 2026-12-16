@@ -101,29 +101,6 @@ class WsManager {
     return null;
   }
 
-  // collectionsName — ИМЯ коллекции: 'VUE_connections' | 'nRED_connections'
-  closeDuplicateConnections(collectionsName, dID, connectionType, remoteAddress) {
-    const map = this[collectionsName];
-    if (!(map instanceof Map)) {
-      logger.logDevMessage(`[WsManager] - ❌ closeDuplicateConnections: unknown collection ${collectionsName}`);
-      return 0;
-    }
-
-    let closedCount = 0;
-    for (const [existingClientId, connection] of map) {
-      if (
-        connection.dID === dID &&
-        connection.connectionType === connectionType &&
-        connection.meta.remoteAddress === remoteAddress
-      ) {
-        logger.logDevMessage(`[WsManager] - Closing duplicate connection: ${existingClientId} (${remoteAddress})`);
-        this.removeConnection(collectionsName, existingClientId);
-        closedCount++;
-      }
-    }
-    return closedCount;
-  }
-
   // ── Обновление ─────────────────────────────────────────────────────
   // dID обновляем ТОЛЬКО если он передан явно. Иначе pong-heartbeat,
   // который не знает dID, затирал бы его в null и broadcast перестал
@@ -204,10 +181,6 @@ class WsManager {
       `[WsManager] - 🗑 Connection removed: ${clientId} ` +
       `(${connectionType}, ${key || 'no-key'})${force ? ' [force]' : ''}`
     );
-  }
-
-  hasConnection(connections, clientId) {
-    return this[connections].has(clientId) && this.isConnectionActive(connections, clientId);
   }
 
   // ── Получение соединения ──────────────────────────────────────────
@@ -294,20 +267,6 @@ class WsManager {
       this.removeConnection(connections, clientId, { force: true });
       return false;
     }
-  }
-
-  sendToUser(connections, dID, message, key = null) {
-    const userConnections = this.getUserConnections(connections, dID, key);
-    let sentCount = 0;
-
-    userConnections.forEach(({ clientId }) => {
-      // message здесь — уже готовая структура {type, request, name, payload}
-      if (this.sendToConnection(connections, clientId, message.type, message.request, message.name, message.payload)) {
-        sentCount++;
-      }
-    });
-
-    return sentCount;
   }
 
   // ── Обработчики соединения ────────────────────────────────────────
