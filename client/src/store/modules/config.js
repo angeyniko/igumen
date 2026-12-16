@@ -552,6 +552,8 @@ export default {
       return key.slice(1).replace(/\d+$/, '');
     },
     getConfig: (state) => (name) => state.configs[name] || {},
+    // Список элементов настроек: configName = 'schedules' | 'notifications' | 'statistics'
+    getConfigList: (state) => (configName, dID) => state[configName]?.[dID],
     isLoading: (state) => state.loading,
     error: (state) => state.error,
     allRooms: (state) => state.allRooms,

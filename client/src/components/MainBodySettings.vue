@@ -158,7 +158,8 @@ export default {
   },
 
   computed: {
-    ...mapGetters(['getSetpointsManager', 'dID']),
+    ...mapGetters(['getSetpointsManager', 'dID', 'showSetpoint']),
+    ...mapGetters('config', ['getConfigList']),
     ...mapGetters('sortParams', ['getUnit']),
 
     settingsData() {
@@ -181,10 +182,10 @@ export default {
     },
 
     // Срез хранилища только для активного типа и текущего dID.
-    // Раньше следили за ВСЕМ $store.state.config (deep) — это перезапускало
+    // Следим только за своим срезом: deep-watch всего config перезапускал
     // загрузку при каждом обновлении датчика, пришедшем по WebSocket.
     storeSlice() {
-      return this.$store.state.config?.[this.title]?.[this.dID];
+      return this.getConfigList(this.title, this.dID);
     },
   },
 
@@ -200,7 +201,7 @@ export default {
     },
     payloadRoom() { this.loadList(this.title); },
     payloadParam() { this.loadList(this.title); },
-    '$store.state.showSetpoint'(newVal) {
+    showSetpoint(newVal) {
       if (newVal === false) this.activeSelection = null;
     },
     setting_Type(newVal) {

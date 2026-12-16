@@ -267,6 +267,12 @@ describe('Vuex config module', () => {
       expect(configModule.getters.allParams(state)).toEqual(['temp', 'humidity']);
     });
 
+    it('getConfigList возвращает список настроек по типу и dID', () => {
+      state.schedules = { d1: { room01: { dTemp01: [{ id: 1 }] } } };
+      expect(configModule.getters.getConfigList(state)('schedules', 'd1')).toEqual(state.schedules.d1);
+      expect(configModule.getters.getConfigList(state)('schedules', 'd2')).toBeUndefined();
+    });
+
     it('isMobile: явный выбор важнее автоопределения', () => {
       state.autoMobile = true;
       state.deviceMode = 'desktop';

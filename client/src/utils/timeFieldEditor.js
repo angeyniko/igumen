@@ -65,7 +65,7 @@ export function extractTimePart(timeStr, field) {
 }
 
 /**
- * Возвращает лимиты для MainSetpoint в зависимости от редактируемого поля.
+ * Возвращает лимиты для экрана изменения значения (SetpointScreen) в зависимости от редактируемого поля.
  * @param {'hours'|'minutes'} field
  * @returns {{ limLow: number, limHigh: number, limStep: number }}
  */

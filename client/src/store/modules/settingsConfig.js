@@ -220,7 +220,7 @@ export default {
           return { updateStatus: false, message: 'Параметры обновления не определены' };
         }
 
-        // Перенос при редактировании минут: MainSetpoint зажимает значение в [0, 59],
+        // Перенос при редактировании минут: SetpointScreen зажимает значение в [0, 59],
         // поэтому переход 59→0 / 0→59 означает перенос часа.
         if (value_details === 'minutes') {
           const { minutes: oldMinutes, hours: oldHours } = parseTimeString(value);
