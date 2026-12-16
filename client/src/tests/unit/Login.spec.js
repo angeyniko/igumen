@@ -1,142 +1,99 @@
 // src/tests/unit/Login.spec.js
-import { mount } from '@vue/test-utils';
+import { mount, flushPromises } from '@vue/test-utils';
 import Login from '@/components/AppLogin.vue';
-import { createRouter, createMemoryHistory } from 'vue-router';
-import PopupMenu from '@/components/PopupMenu.vue';
 
-jest.mock('@/components/PopupMenu.vue', () => ({
-  name: 'PopupMenu',
-  template: '<div class="popup-mock"></div>',
-  props: ['visible', 'message', 'type']
-}));
+function makeStore({ loginImpl, mustChangePassword = false, isConnected = true } = {}) {
+  return {
+    getters: {
+      'websocket/isConnected': isConnected,
+      'auth/mustChangePassword': mustChangePassword,
+    },
+    dispatch: jest.fn((action, payload) => {
+      if (action === 'auth/login') return loginImpl ? loginImpl(payload) : Promise.resolve({ username: payload.username, userlevel: 1 });
+      return Promise.resolve();
+    }),
+  };
+}
+
+function mountLogin(store, router = { push: jest.fn() }) {
+  return mount(Login, {
+    global: {
+      mocks: { $store: store, $router: router },
+      stubs: { TopNav: true },
+    },
+  });
+}
+
+async function submit(wrapper, username, password) {
+  wrapper.find('input[type="text"]').element.value = username;
+  wrapper.find('input[type="password"]').element.value = password;
+  await wrapper.find('form').trigger('submit.prevent');
+  await flushPromises();
+}
 
 describe('Login.vue', () => {
-  let router;
-  let mockStore;
-
   beforeEach(() => {
-    mockStore = {
-      getters: {
-        level: 2,
-        dID: 'dummy-device-id',
-        'websocket/isConnected': true
-      },
-      dispatch: jest.fn().mockResolvedValue({ user: { username: 'test' } })
-    };
-
-    router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: '/', component: { template: '<div>Home</div>' } },
-        { path: '/login', component: Login }
-      ]
-    });
-    router.push = jest.fn();
+    jest.useFakeTimers();
+    localStorage.clear();
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
     jest.useRealTimers();
   });
 
-  it('renders login form correctly', async () => {
-    const wrapper = mount(Login, {
-      global: {
-        mocks: {
-          $store: mockStore,
-          $router: router
-        },
-        stubs: {
-          RouterLink: true
-        }
-      }
-    });
-
-    await wrapper.vm.$nextTick();
-
+  it('показывает форму входа', () => {
+    const wrapper = mountLogin(makeStore());
     expect(wrapper.find('h1').text()).toBe('Авторизация');
     const inputs = wrapper.findAll('input');
     expect(inputs).toHaveLength(2);
-    expect(inputs.at(0).attributes('type')).toBe('text');
-    expect(inputs.at(0).attributes('placeholder')).toBe('Имя пользователя');
-    expect(inputs.at(1).attributes('type')).toBe('password');
-    expect(inputs.at(1).attributes('placeholder')).toBe('Пароль');
+    expect(inputs[0].attributes('placeholder')).toBe('Имя пользователя');
+    expect(inputs[1].attributes('type')).toBe('password');
     expect(wrapper.find('button[type="submit"]').text()).toBe('Вход');
-    expect(wrapper.find('.popup-mock').exists()).toBe(true);
+    expect(wrapper.find('.warning').exists()).toBe(false);
   });
 
-  it('shows error message on login failure', async () => {
-    mockStore.dispatch.mockRejectedValue(new Error('USER_NOT_FOUND'));
-
-    const wrapper = mount(Login, {
-      global: {
-        mocks: {
-          $store: mockStore,
-          $router: router
-        },
-        stubs: {
-          RouterLink: true
-        }
-      }
-    });
-
-    const usernameInput = wrapper.find('input[type="text"]');
-    const passwordInput = wrapper.find('input[type="password"]');
-    await usernameInput.setValue('testuser');
-    await passwordInput.setValue('wrongpass');
-
-    await wrapper.find('form').trigger('submit.prevent');
-    await wrapper.vm.$nextTick();
-    // Ждём асинхронные операции
-    await new Promise(resolve => setTimeout(resolve, 0));
-
-    expect(wrapper.vm.showPopup).toBe(true);
-    // Проверяем сообщение об ошибке: в коде при USER_NOT_FOUND выводится "Неверное имя пользователя или пароль"
-    expect(wrapper.vm.popupMessage).toContain('Неверное имя пользователя или пароль');
-    expect(wrapper.vm.popupType).toBe('error');
+  it('предупреждает об отсутствии соединения', () => {
+    const wrapper = mountLogin(makeStore({ isConnected: false }));
+    expect(wrapper.find('.warning').exists()).toBe(true);
   });
 
-  it('successful login redirects after config load', async () => {
-    jest.useFakeTimers();
+  it('показывает понятную ошибку при неверном пароле', async () => {
+    const err = Object.assign(new Error('x'), { code: 'BAD_CREDENTIALS' });
+    const wrapper = mountLogin(makeStore({ loginImpl: () => Promise.reject(err) }));
+    await submit(wrapper, 'user', 'wrong');
+    expect(wrapper.find('.error').text()).toBe('Неверный логин или пароль');
+    expect(wrapper.find('button').attributes('disabled')).toBeUndefined();
+  });
 
-    const pushMock = jest.fn();
-    router.push = pushMock;
+  it('при успешном входе отправляет логин в нижнем регистре и переходит на главную', async () => {
+    const store = makeStore();
+    const router = { push: jest.fn() };
+    const wrapper = mountLogin(store, router);
+    await submit(wrapper, '  TestUser ', 'password');
 
-    // Настраиваем успешный ответ
-    mockStore.dispatch.mockResolvedValue({ user: { username: 'test' } });
+    expect(store.dispatch).toHaveBeenCalledWith('auth/login', { username: 'testuser', password: 'password' });
+    jest.advanceTimersByTime(400);
+    expect(router.push).toHaveBeenCalledWith('/');
+  });
 
-    const wrapper = mount(Login, {
-      global: {
-        mocks: {
-          $store: mockStore,
-          $router: router
-        },
-        stubs: {
-          RouterLink: true
-        }
-      }
-    });
+  it('переходит на сохранённый внутренний путь, но не на внешний', async () => {
+    localStorage.setItem('redirectPath', '/profile');
+    let router = { push: jest.fn() };
+    await submit(mountLogin(makeStore(), router), 'u', 'p');
+    jest.advanceTimersByTime(400);
+    expect(router.push).toHaveBeenCalledWith('/profile');
 
-    const usernameInput = wrapper.find('input[type="text"]');
-    const passwordInput = wrapper.find('input[type="password"]');
-    await usernameInput.setValue('testuser');
-    await passwordInput.setValue('password');
+    localStorage.setItem('redirectPath', '//evil.example');
+    router = { push: jest.fn() };
+    await submit(mountLogin(makeStore(), router), 'u', 'p');
+    jest.advanceTimersByTime(400);
+    expect(router.push).toHaveBeenCalledWith('/');
+  });
 
-    await wrapper.find('form').trigger('submit.prevent');
-    await wrapper.vm.$nextTick();
-
-    // Продвигаем таймер на 1500 мс
-    jest.advanceTimersByTime(1500);
-    await wrapper.vm.$nextTick();
-
-    // Проверяем, что dispatch был вызван с правильными аргументами
-    expect(mockStore.dispatch).toHaveBeenCalledWith('auth/login', {
-      username: 'testuser',
-      password: 'password'
-    });
-    // Проверяем, что конфигурация запрошена
-    expect(mockStore.dispatch).toHaveBeenCalledWith('config/ensureConfig', expect.anything());
-    // Проверяем редирект
-    expect(pushMock).toHaveBeenCalledWith('/');
+  it('при mustChangePassword переходит на смену пароля', async () => {
+    const router = { push: jest.fn() };
+    await submit(mountLogin(makeStore({ mustChangePassword: true }), router), 'u', 'p');
+    jest.advanceTimersByTime(400);
+    expect(router.push).toHaveBeenCalledWith('/change-password');
   });
 });

@@ -26,16 +26,19 @@ describe('Router — конфигурация маршрутов', () => {
   test('содержит все ожидаемые именованные маршруты', () => {
     const names = router.getRoutes().map(r => r.name).filter(Boolean);
     expect(names).toEqual(expect.arrayContaining([
-      'DashBoard', 'DashboardMain', 'DashboardSort', 'DashboardSettings',
-      'SmartHome', 'ManufactAutomatation',
-      'Login', 'AppProfile', 'Users', 'AccessDenied',
+      'Home', 'DashboardSettings', 'Login', 'AppProfile', 'AccessDenied',
     ]));
   });
 
   // ── Проверка корневых маршрутов ──
 
-  test('корневой маршрут / ведёт к DashboardMain', () => {
-    expect(router.resolve('/').name).toBe('DashboardMain');
+  test('корневой маршрут / ведёт к Home', () => {
+    expect(router.resolve('/').name).toBe('Home');
+  });
+
+  test('корневой маршрут требует авторизации уровня 1', () => {
+    const matched = router.resolve('/').matched;
+    expect(matched[0].meta).toMatchObject({ requiresAuth: true, requiredLevel: 1 });
   });
 
   test('маршрут /login является публичным', () => {
@@ -55,12 +58,8 @@ describe('Router — конфигурация маршрутов', () => {
   // ── Проверка meta-свойств ──
 
   test.each([
-    { name: 'DashBoard',           requiredLevel: 1 },
-    { name: 'SmartHome',           requiredLevel: 1 },
-    { name: 'ManufactAutomatation', requiredLevel: 1 },
     { name: 'AppProfile',          requiredLevel: 2 },
     { name: 'DashboardSettings',   requiredLevel: 2 },
-    { name: 'Users',               requiredLevel: 3 },
   ])('маршрут $name имеет requiresAuth и requiredLevel = $requiredLevel', ({ name, requiredLevel }) => {
     const route = router.getRoutes().find(r => r.name === name);
     expect(route).toBeDefined();
@@ -68,51 +67,11 @@ describe('Router — конфигурация маршрутов', () => {
     expect(route.meta.requiredLevel).toBe(requiredLevel);
   });
 
-  // ── Wildcard ──
-
-  // test('несуществующий путь перенаправляет на /', () => {
-  //   const resolved = router.resolve('/this-path-does-not-exist-at-all');
-  //   expect(resolved.redirectedFrom).toBeDefined();
-  // });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// ДОЧЕРНИЕ МАРШРУТЫ DASHBOARD
-// ─────────────────────────────────────────────────────────────────────────────
-describe('Dashboard — дочерние маршруты', () => {
-  let router;
-
-  beforeEach(() => {
-    router = createRouter({ history: createWebHistory(), routes: routesArray });
-  });
-
-  test('имеет 3 дочерних маршрута', () => {
-    const dash = router.getRoutes().find(r => r.name === 'DashBoard');
-    expect(dash.children).toBeDefined();
-    expect(dash.children).toHaveLength(3);
-  });
-
-  test('содержит маршруты DashboardMain, DashboardSort, DashboardSettings', () => {
-    const dash = router.getRoutes().find(r => r.name === 'DashBoard');
-    const childNames = dash.children.map(c => c.name);
-    expect(childNames).toEqual(expect.arrayContaining([
-      'DashboardMain',
-      'DashboardSort',
-      'DashboardSettings',
-    ]));
-  });
-
-  test('DashboardSort передаёт props: true', () => {
-    const dash  = router.getRoutes().find(r => r.name === 'DashBoard');
-    const sort  = dash.children.find(c => c.name === 'DashboardSort');
-    expect(sort.props).toBe(true);
-  });
-
-  test('DashboardSettings требует level >= 2', () => {
-    const dash     = router.getRoutes().find(r => r.name === 'DashBoard');
-    const settings = dash.children.find(c => c.name === 'DashboardSettings');
-    expect(settings.meta.requiresAuth).toBe(true);
-    expect(settings.meta.requiredLevel).toBe(2);
+  test('DashboardSettings передаёт settingsType в props', () => {
+    const route = router.resolve('/settings/schedules');
+    expect(route.name).toBe('DashboardSettings');
+    const props = route.matched[1].props.default(route);
+    expect(props).toEqual({ setting_Type: 'schedules' });
   });
 });
 
@@ -221,8 +180,8 @@ describe('navigationGuard', () => {
   // ── Вложенные matched записи ──
 
   test('проверяет requiresAuth в любом элементе matched (вложенный маршрут)', () => {
-    // DashboardSettings: matched содержит и родительский /dashboard (level 1),
-    // и дочерний /settings (level 2)
+    // DashboardSettings: matched содержит и родительский / (level 1),
+    // и дочерний settings (level 2)
     const guard = makeGuard({ isAuthenticated: true, level: 1 });
     const next  = jest.fn();
     const to = {
@@ -234,9 +193,7 @@ describe('navigationGuard', () => {
       ],
     };
     guard(to, {}, next);
-    // find возвращает первую запись с requiresAuth — это родитель (level 1)
-    // поэтому level: 1 достаточен для прохода через find
-    // Это документирует ТЕКУЩЕЕ поведение гарда (первый matched wins)
-    expect(next).toHaveBeenCalledWith();
+    // Требуемый уровень — максимум по всем matched, поэтому level 1 недостаточно
+    expect(next).toHaveBeenCalledWith('/access-denied');
   });
 });

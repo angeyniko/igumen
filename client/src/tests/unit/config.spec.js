@@ -18,7 +18,7 @@ afterAll(() => jest.restoreAllMocks());
 
 // ─── Моки модулей ────────────────────────────────────────────────────────────
 jest.mock('@/store/modules/logger', () => ({
-  info: jest.fn(), dev: jest.fn(), error: jest.fn(),
+  info: jest.fn(), dev: jest.fn(), warn: jest.fn(), error: jest.fn(),
   isInfoEnabled: () => false, isDevEnabled: () => false, isErrorEnabled: () => false,
 }));
 
@@ -118,9 +118,16 @@ describe('Vuex config module', () => {
       expect(state.error).toBe(error);
     });
 
-    it('SET_MOBILE обновляет mobile', () => {
-      configModule.mutations.SET_MOBILE(state, true);
-      expect(state.mobile).toBe(true);
+    it('SET_DEVICE_MODE сохраняет явный выбор в localStorage', () => {
+      configModule.mutations.SET_DEVICE_MODE(state, 'mobile');
+      expect(state.deviceMode).toBe('mobile');
+      expect(localStorage.setItem).toHaveBeenCalledWith(expect.any(String), 'mobile');
+    });
+
+    it('SET_DEVICE_MODE auto удаляет выбор из localStorage', () => {
+      configModule.mutations.SET_DEVICE_MODE(state, 'auto');
+      expect(state.deviceMode).toBe('auto');
+      expect(localStorage.removeItem).toHaveBeenCalled();
     });
 
     it('SET_DEVICE_TYPE обновляет deviceType', () => {
@@ -249,9 +256,10 @@ describe('Vuex config module', () => {
       expect(configModule.getters.error(state)).toBe(error);
     });
 
-    it('getCommonConfig возвращает конфиг по dID', () => {
+    it('getConfig возвращает конфиг по dID или пустой объект', () => {
       state.configs['device123'] = { room1: {} };
-      expect(configModule.getters.getCommonConfig(state)('device123')).toEqual({ room1: {} });
+      expect(configModule.getters.getConfig(state)('device123')).toEqual({ room1: {} });
+      expect(configModule.getters.getConfig(state)('unknown')).toEqual({});
     });
 
     it('allRooms возвращает список комнат', () => {
@@ -264,9 +272,16 @@ describe('Vuex config module', () => {
       expect(configModule.getters.allParams(state)).toEqual(['temp', 'humidity']);
     });
 
-    it('getMobile возвращает флаг мобильного', () => {
-      state.mobile = true;
-      expect(configModule.getters.getMobile(state)).toBe(true);
+    it('isMobile: явный выбор важнее автоопределения', () => {
+      state.autoMobile = true;
+      state.deviceMode = 'desktop';
+      expect(configModule.getters.isMobile(state)).toBe(false);
+      state.deviceMode = 'auto';
+      expect(configModule.getters.isMobile(state)).toBe(true);
+    });
+
+    it('getMobile возвращает isMobile', () => {
+      expect(configModule.getters.getMobile(state, { isMobile: true })).toBe(true);
     });
 
     it('getDeviceType возвращает тип устройства', () => {
@@ -410,16 +425,34 @@ describe('Vuex config module', () => {
 
     // ── requestConfig ─────────────────────────────────────────────────────────
 
-    it('requestConfig: отправляет websocket/send и возвращает конфиг из state', async () => {
-      // Предварительно кладём конфиг в state — имитируем ответ сервера
+    it('requestConfig: конфиг уже есть — возвращает его без запроса', async () => {
       context.state.configs['device123'] = { room1: { sensors: { temp1: { value: 22 } } } };
       const result = await configModule.actions.requestConfig(context, 'device123');
+      expect(context.dispatch).not.toHaveBeenCalled();
+      expect(result).toEqual(context.state.configs['device123']);
+    });
+
+    it('requestConfig: отправляет запрос и ждёт ответа сервера', async () => {
+      const config = { room1: { sensors: { temp1: { value: 22 } } } };
+      const pending = configModule.actions.requestConfig(context, 'device124');
+      const second = configModule.actions.requestConfig(context, 'device124');
+      await Promise.resolve();
+
+      expect(context.dispatch).toHaveBeenCalledTimes(1);
       expect(context.dispatch).toHaveBeenCalledWith(
         'websocket/send',
-        { type: 'get', request: 'config', name: 'device123' },
+        { type: 'get', request: 'config', name: 'device124' },
         { root: true }
       );
-      expect(result).toEqual(context.state.configs['device123']);
+
+      await configModule.actions.handleConfigResponse(context, { request: 'config', name: 'device124', payload: config });
+      await expect(pending).resolves.toEqual(config);
+      await expect(second).resolves.toEqual(config);
+    });
+
+    it('requestConfig: ошибка отправки отклоняет промис', async () => {
+      context.dispatch.mockRejectedValueOnce(new Error('NO_CONNECTION'));
+      await expect(configModule.actions.requestConfig(context, 'device125')).rejects.toThrow('NO_CONNECTION');
     });
 
     // ── handleValueUpdate ─────────────────────────────────────────────────────
@@ -574,14 +607,16 @@ describe('Vuex config module', () => {
 
     // ── clearKey ─────────────────────────────────────────────────────────────
 
-    it('clearKey: убирает первый символ и цифры в конце', () => {
-      const result = configModule.actions.clearKey(context, { key: 'dTemp1' });
-      expect(result).toBe('Temp');
+    it('clearKeySync: убирает первый символ и цифры в конце', () => {
+      expect(configModule.getters.clearKeySync()('dTemp01')).toBe('Temp');
     });
 
-    it('clearKey: ключ без цифр в конце', () => {
-      const result = configModule.actions.clearKey(context, { key: 'dHumidity' });
-      expect(result).toBe('Humidity');
+    it('clearKeySync: ключ без цифр в конце', () => {
+      expect(configModule.getters.clearKeySync()('dHumidity')).toBe('Humidity');
+    });
+
+    it('clearKeySync: пустой ключ', () => {
+      expect(configModule.getters.clearKeySync()('')).toBe('');
     });
   });
 });

@@ -1,7 +1,6 @@
 // src/tests/unit/auth.spec.js
 import { createStore } from 'vuex';
 import authModule from '@/store/modules/auth';
-import websocketModule from '@/store/modules/websocket';
 
 // Мокаем WebSocket-модуль с namespace
 jest.mock('@/store/modules/websocket', () => ({
@@ -12,11 +11,19 @@ jest.mock('@/store/modules/websocket', () => ({
   }
 }));
 
+// clearSession сбрасывает данные других модулей — подставляем заглушки
+const resetSessionData = jest.fn();
+const configReset = jest.fn();
+const dropdownHide = jest.fn();
+
 const createVuexStore = () => {
   return createStore({
+    mutations: { RESET_SESSION_DATA: resetSessionData },
     modules: {
       auth: authModule,
-      websocket: require('@/store/modules/websocket') // 👈 важно использовать require, чтобы мок работал
+      websocket: require('@/store/modules/websocket'), // require, чтобы мок работал
+      config: { namespaced: true, mutations: { RESET: configReset } },
+      dropdown: { namespaced: true, actions: { hide: dropdownHide } },
     }
   });
 };
@@ -68,63 +75,65 @@ describe('🛡️ Vuex Auth Module', () => {
   });
 
   test('login action successful', async () => {
-  const mockResponse = {
-    request: 'loginSuccess',
-    name: 'test-did',
-    payload: {
+    const mockResponse = {
+      request: 'loginSuccess',
+      name: 'testuser',
+      payload: {
+        token: 'test-token',
+        username: 'testuser',
+        userlevel: 1,
+        dID: 'test-did',
+        mustChangePassword: false,
+      }
+    };
+
+    const websocket = require('@/store/modules/websocket');
+    websocket.actions.send.mockResolvedValue(mockResponse);
+
+    const localStore = createVuexStore();
+    const result = await localStore.dispatch('auth/login', { username: 'testuser', password: 'testpass' });
+
+    // Пароль не возвращается и не сохраняется
+    expect(result).toEqual({ username: 'testuser', userlevel: 1, dID: 'test-did' });
+
+    expect(websocket.actions.send).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      type: 'auth', request: 'login', payload: { username: 'testuser', password: 'testpass' },
+    }));
+
+    expect(localStore.state.auth.status).toBe('success');
+    expect(localStore.state.auth.token).toBe('test-token');
+    expect(localStore.state.auth.user.username).toBe('testuser');
+    expect(localStore.state.auth.dID).toBe('test-did');
+    expect(localStore.state.auth.level).toBe(1);
+
+    const saved = JSON.parse(localStorage.getItem('authSession'));
+    expect(saved).toEqual({
       token: 'test-token',
-      username: 'testuser',
-      userlevel: 1
-    }
-  };
-
-  // Получаем моковый модуль websocket
-  const websocket = require('@/store/modules/websocket');
-  // Настраиваем моки
-  websocket.actions.connect.mockResolvedValue({ readyState: WebSocket.OPEN });
-  websocket.actions.send.mockResolvedValue(mockResponse);
-
-  // Создаем store после настройки моков
-  const localStore = createVuexStore();
-
-  const userCredentials = {
-    username: 'testuser',
-    password: 'testpass'
-  };
-
-  const result = await localStore.dispatch('auth/login', userCredentials);
-
-  expect(result).toEqual({
-    username: 'testuser',
-    password: 'testpass',
-    userlevel: 1,
-    dID: 'test-did'
+      user: { username: 'testuser', userlevel: 1, dID: 'test-did' },
+      dID: 'test-did',
+      level: 1,
+      mustChangePassword: false,
+    });
+    expect(JSON.stringify(saved)).not.toContain('testpass');
   });
 
-  // Проверяем, что состояние обновилось
-  expect(localStore.state.auth.status).toBe('success');
-  expect(localStore.state.auth.token).toBe('test-token');
-  expect(localStore.state.auth.user.username).toBe('testuser');
-  expect(localStore.state.auth.dID).toBe('test-did');
-  expect(localStore.state.auth.level).toBe(1);
+  test('login action rejects on error response', async () => {
+    const websocket = require('@/store/modules/websocket');
+    websocket.actions.send.mockResolvedValue({ request: 'loginError', payload: { message: 'Неверный логин или пароль' } });
 
-  // Проверяем localStorage
-  const authData = JSON.parse(localStorage.getItem('authData'));
-  expect(authData).toEqual({
-    token: 'test-token',
-    user: {
-      username: 'testuser',
-      password: 'testpass',
-      userlevel: 1,
-      dID: 'test-did'
-    },
-    dID: 'test-did',
-    level: 1
+    const localStore = createVuexStore();
+    await expect(localStore.dispatch('auth/login', { username: 'u', password: 'p' }))
+      .rejects.toThrow('Неверный логин или пароль');
+    expect(localStore.state.auth.status).toBe('error');
+    expect(localStorage.getItem('authSession')).toBeNull();
   });
-});
 
+  test('logout action clears state and storage', async () => {
+    const websocket = require('@/store/modules/websocket');
+    websocket.actions.send.mockResolvedValue({ request: 'logoutSuccess' });
+    localStorage.setItem('authSession', '{"token":"test-token"}');
+    localStorage.setItem('roomKey', 'room1');
 
-  test('logout action clears state and storage', () => {
     store.commit('auth/AUTH_SUCCESS', {
       token: 'test-token',
       user: { username: 'testuser' },
@@ -132,13 +141,17 @@ describe('🛡️ Vuex Auth Module', () => {
       level: 1
     });
 
-    store.dispatch('auth/logout');
+    await store.dispatch('auth/logout');
 
+    expect(websocket.actions.send).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ request: 'logout' }));
     expect(store.state.auth.token).toBe('');
     expect(store.state.auth.user).toEqual({});
     expect(store.state.auth.dID).toBeNull();
     expect(store.state.auth.level).toBe(0); // 👈 теперь сбрасывается
     expect(store.state.auth.status).toBe('');
-    expect(localStorage.getItem('authData')).toBeNull();
+    expect(localStorage.getItem('authSession')).toBeNull();
+    expect(localStorage.getItem('roomKey')).toBeNull();
+    expect(resetSessionData).toHaveBeenCalled();
+    expect(configReset).toHaveBeenCalled();
   });
 });

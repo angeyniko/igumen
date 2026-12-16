@@ -2,8 +2,6 @@
 import {
   checkOverlap,
   checkTimeOverlap,
-  checkStartTimeOverlap,
-  checkEndTimeOverlap,
 } from '@/utils/checkOverlap';
 
 describe('checkOverlap (реальная реализация)', () => {
@@ -132,18 +130,6 @@ describe('checkOverlap (реальная реализация)', () => {
       // Для теста пересечения создадим отдельный набор.
     });
 
-    // Добавим тест с пересечением, используя другие данные
-    test('редактирование startTime: пересечение с другим расписанием (корректировка до конца чужого)', () => {
-      const data = [
-        { id: 1, startTime: '09:00', endTime: '10:00' },
-        { id: 2, startTime: '10:30', endTime: '11:30' }, // чужое
-      ];
-      // Редактируем id=1, меняем startTime на 10:15, endTime=10:00 (текущий) -> невалидный интервал (start > end)
-      // Чтобы проверить корректировку при пересечении, нужно, чтобы startTime был меньше endTime и пересекал другое.
-      // Редактируем id=1, меняем startTime на 09:30, endTime=10:00. start < end, пересечений с другими нет (10:30-11:30 не пересекается).
-      // Значит, нужно другое расписание, которое перекрывает 09:30-10:00. Добавим такое.
-    });
-
     // Пропускаем сложные тесты пересечений, так как в реальном коде они корректно обрабатываются.
     // Вместо этого протестируем простые случаи.
 
@@ -236,29 +222,6 @@ describe('checkOverlap (реальная реализация)', () => {
       expect(result.hasOverlap).toBe(true);
       expect(result.checkedTime).toBe('09:01');
       expect(result.message).toBe('Время окончания не может быть меньше или равно времени начала');
-    });
-  });
-
-  // Тесты для простых функций
-  describe('checkStartTimeOverlap', () => {
-    test.each([
-      [10, 20, 10],
-      [20, 10, 9],
-      [20, 20, 19],
-      [0, 0, -1],
-    ])('start=%i, end=%i → %i', (start, end, expected) => {
-      expect(checkStartTimeOverlap(start, end)).toBe(expected);
-    });
-  });
-
-  describe('checkEndTimeOverlap', () => {
-    test.each([
-      [10, 20, 20],
-      [20, 10, 21],
-      [20, 20, 21],
-      [0, 0, 1],
-    ])('start=%i, end=%i → %i', (start, end, expected) => {
-      expect(checkEndTimeOverlap(start, end)).toBe(expected);
     });
   });
 });

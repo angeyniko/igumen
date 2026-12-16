@@ -1,240 +1,166 @@
-import { createStore } from 'vuex'
-import flushPromises from 'flush-promises'
-import websocket from '@/store/modules/websocket'
+// src/tests/unit/websocket.spec.js
+import { createStore } from 'vuex';
+import flushPromises from 'flush-promises';
 
-function resetWebsocketState() {
-  websocket.state.socket = null
-  websocket.state.reconnectAttempts = 0
-  websocket.state.explicitDisconnect = false
-  websocket.state.pendingResponse = null
+// Модуль хранит служебное состояние вне Vuex (pending, таймеры),
+// поэтому для каждого теста загружаем его заново.
+function makeStore({ token = '' } = {}) {
+  let websocket;
+  jest.isolateModules(() => {
+    websocket = require('@/store/modules/websocket').default;
+  });
+
+  const actions = {
+    handleConfigResponse: jest.fn(),
+    handleValueUpdate: jest.fn(),
+    refreshConfig: jest.fn(),
+    handleAccessError: jest.fn(),
+    resume: jest.fn().mockResolvedValue({ username: 'u' }),
+  };
+
+  const store = createStore({
+    modules: {
+      websocket,
+      config: { namespaced: true, actions: { handleConfigResponse: actions.handleConfigResponse, handleValueUpdate: actions.handleValueUpdate, refreshConfig: actions.refreshConfig } },
+      auth: { namespaced: true, state: () => ({ token }), actions: { handleAccessError: actions.handleAccessError, resume: actions.resume } },
+      log: { namespaced: true, actions: { addError: jest.fn() } },
+    },
+    getters: { dID: () => 'USER123' },
+  });
+  return { store, actions };
 }
 
-async function establishConnection(store) {
-  const promise = store.dispatch('websocket/connect')
-  jest.runAllTimers()
-  await flushPromises()
-  return promise
+async function connect(store) {
+  const promise = store.dispatch('websocket/connect');
+  jest.advanceTimersByTime(0);
+  await flushPromises();
+  return promise;
 }
 
-describe('🧩 Vuex WebSocket Module — Интеграционные тесты', () => {
-  let store
-  let configActions
-  let logActions
+const receive = (store, msg) => store.dispatch('websocket/handleMessage', { data: JSON.stringify(msg) });
 
+describe('Vuex WebSocket module', () => {
   beforeEach(() => {
-    resetWebsocketState()
-    jest.useFakeTimers()
-    jest.clearAllTimers()
-
-    configActions = {
-      handleConfigResponse: jest.fn(),
-      handleValueUpdate: jest.fn()  // вместо handleSensorUpdate
-    }
-
-    logActions = {
-      addError: jest.fn()
-    }
-
-    store = createStore({
-      modules: {
-        websocket,
-        config: {
-          namespaced: true,
-          actions: configActions
-        },
-        log: {
-          namespaced: true,
-          actions: logActions
-        }
-      },
-      getters: {
-        dID: () => 'USER123'
-      }
-    })
-  })
+    jest.useFakeTimers();
+  });
 
   afterEach(() => {
-    jest.useRealTimers()
-    jest.clearAllMocks()
-  })
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
 
-  test('connect: устанавливает socket и сбрасывает reconnectAttempts', async () => {
-    const result = await establishConnection(store)
-    expect(result).toBeInstanceOf(WebSocket)
-    expect(store.state.websocket.reconnectAttempts).toBe(0)
-    expect(result.url).toMatch(/^ws:\/\/localhost:1234/)
-  })
+  test('connect открывает сокет по адресу из VUE_APP_EXP:VUE_APP_PORT', async () => {
+    const { store } = makeStore();
+    const socket = await connect(store);
+    expect(socket.url).toBe('ws://localhost:1234');
+    expect(store.getters['websocket/isConnected']).toBe(true);
+    expect(store.state.websocket.reconnectAttempts).toBe(0);
+  });
 
-  test('send: ставит pendingResponse и резолвит loginSuccess', async () => {
-    await establishConnection(store)
+  test('параллельные connect используют одно соединение', async () => {
+    const { store } = makeStore();
+    const a = store.dispatch('websocket/connect');
+    const b = store.dispatch('websocket/connect');
+    jest.advanceTimersByTime(0);
+    await flushPromises();
+    expect(await a).toBe(await b);
+  });
 
-    const msg = { type: 'auth', request: 'login' }
-    const promise = store.dispatch('websocket/send', msg)
+  test('auth-запрос ждёт ответа сервера', async () => {
+    const { store } = makeStore();
+    const socket = await connect(store);
 
-    expect(store.state.websocket.pendingResponse.type).toBe('login')
+    const promise = store.dispatch('websocket/send', { type: 'auth', request: 'login', payload: {} });
+    await flushPromises();
+    expect(JSON.parse(socket.send.mock.calls[0][0])).toMatchObject({ type: 'auth', request: 'login' });
 
-    await store.dispatch('websocket/handleMessage', {
-      data: JSON.stringify({ request: 'loginSuccess', name: '', payload: {} })
-    })
+    await receive(store, { type: 'response', request: 'loginSuccess', payload: { token: 't' } });
+    await expect(promise).resolves.toMatchObject({ request: 'loginSuccess' });
+  });
 
-    await expect(promise).resolves.toMatchObject({ request: 'loginSuccess' })
-    expect(store.state.websocket.pendingResponse).toBeNull()
-  })
+  test('ошибка auth-запроса приходит с кодом сервера', async () => {
+    const { store } = makeStore();
+    await connect(store);
+    const promise = store.dispatch('websocket/send', { type: 'auth', request: 'login', payload: {} });
+    await flushPromises();
+    await receive(store, { type: 'error', request: 'loginError', payload: { code: 'BAD_CREDENTIALS', message: 'bad' } });
+    await expect(promise).rejects.toMatchObject({ code: 'BAD_CREDENTIALS', message: 'bad' });
+  });
 
-  test('handleMessage: config вызывает config/handleConfigResponse', async () => {
-    await establishConnection(store)
+  test('auth-запрос без ответа завершается TIMEOUT', async () => {
+    const { store } = makeStore();
+    await connect(store);
+    const promise = store.dispatch('websocket/send', { type: 'auth', request: 'refresh', payload: {} });
+    await flushPromises();
+    jest.advanceTimersByTime(15000);
+    await expect(promise).rejects.toMatchObject({ code: 'TIMEOUT' });
+  });
 
-    const message = {
-      type: 'response',   // важно: type должен быть 'response'
-      request: 'config',
-      payload: { foo: 'bar' }
-    }
+  test('обычные сообщения отправляются без ожидания ответа', async () => {
+    const { store } = makeStore();
+    const socket = await connect(store);
+    await expect(store.dispatch('websocket/send', { type: 'get', request: 'config', name: 'USER123' })).resolves.toBeNull();
+    expect(socket.send).toHaveBeenCalledTimes(1);
+  });
 
-    await store.dispatch('websocket/handleMessage', {
-      data: JSON.stringify(message)
-    })
+  test('обрыв соединения отклоняет ожидающие запросы и планирует переподключение', async () => {
+    const { store } = makeStore();
+    const socket = await connect(store);
+    const promise = store.dispatch('websocket/send', { type: 'auth', request: 'login', payload: {} });
+    await flushPromises();
 
-    expect(configActions.handleConfigResponse).toHaveBeenCalledTimes(1)
-    // Проверяем, что вызвано с правильным payload (второй аргумент - это response)
-    const callArgs = configActions.handleConfigResponse.mock.calls[0]
-    // Первый аргумент - контекст (не проверяем), второй - payload
-    expect(callArgs[1]).toEqual(message)
-  })
+    socket.mockClose();
+    await expect(promise).rejects.toMatchObject({ code: 'NO_CONNECTION' });
+    expect(store.getters['websocket/isConnected']).toBe(false);
+    expect(store.state.websocket.reconnectAttempts).toBe(1);
+  });
 
-  test('handleMessage: sensor обновляет только при совпадающем dID', async () => {
-    await establishConnection(store)
+  test('переподключение без сессии не падает и не вызывает resume', async () => {
+    const { store, actions } = makeStore({ token: '' });
+    const socket = await connect(store);
+    socket.mockClose();
+    jest.advanceTimersByTime(2000);
+    await flushPromises();
+    jest.advanceTimersByTime(0);
+    await flushPromises();
+    expect(store.getters['websocket/isConnected']).toBe(true);
+    expect(actions.resume).not.toHaveBeenCalled();
+  });
 
-    const sensorMessage = {
-      type: 'post',
-      request: 'sensor',
-      name: 'USER123',
-      payload: { val: 42 }
-    }
+  test('после переподключения с сессией вызывается resume и refreshConfig', async () => {
+    const { store, actions } = makeStore({ token: 'jwt' });
+    const socket = await connect(store);
+    socket.mockClose();
+    jest.advanceTimersByTime(2000);
+    await flushPromises();
+    jest.advanceTimersByTime(0);
+    await flushPromises();
+    expect(actions.resume).toHaveBeenCalled();
+    expect(actions.refreshConfig).toHaveBeenCalled();
+  });
 
-    await store.dispatch('websocket/handleMessage', {
-      data: JSON.stringify(sensorMessage)
-    })
+  test('accessError передаётся в auth/handleAccessError', async () => {
+    const { store, actions } = makeStore();
+    await receive(store, { type: 'error', request: 'accessError', payload: { code: 'FORBIDDEN_DID' } });
+    expect(actions.handleAccessError).toHaveBeenCalledWith(expect.anything(), { code: 'FORBIDDEN_DID' });
+  });
 
-    expect(configActions.handleValueUpdate).toHaveBeenCalledTimes(1)
-    const callArgs = configActions.handleValueUpdate.mock.calls[0]
-    // Второй аргумент - объект { dID, payload, type }
-    expect(callArgs[1]).toEqual({
-      dID: 'USER123',
-      payload: { val: 42 },
-      type: 'sensor'
-    })
-  })
+  test('post обрабатывается только для своего dID', async () => {
+    const { store, actions } = makeStore();
+    await receive(store, { type: 'post', request: 'sensors', name: 'OTHER', payload: { a: 1 } });
+    expect(actions.handleValueUpdate).not.toHaveBeenCalled();
+    await receive(store, { type: 'post', request: 'sensors', name: 'USER123', payload: { a: 1 } });
+    expect(actions.handleValueUpdate).toHaveBeenCalledWith(expect.anything(), { dID: 'USER123', payload: { a: 1 }, type: 'sensors' });
+  });
 
-  test('disconnect: закрывает сокет и помечает explicitDisconnect', async () => {
-    await establishConnection(store)
-    const sock = store.state.websocket.socket
+  test('response передаётся в config/handleConfigResponse', async () => {
+    const { store, actions } = makeStore();
+    await receive(store, { type: 'response', request: 'config', name: 'USER123', payload: {} });
+    expect(actions.handleConfigResponse).toHaveBeenCalled();
+  });
 
-    store.dispatch('websocket/disconnect')
-    expect(sock.close).toHaveBeenCalled()
-    expect(store.state.websocket.explicitDisconnect).toBe(true)
-  })
-
-  test('isConnected getter возвращает корректное состояние', async () => {
-    expect(store.getters['websocket/isConnected']).toBe(false)
-    await establishConnection(store)
-    expect(store.getters['websocket/isConnected']).toBe(true)
-  })
-
-  test('handleMessage: невалидный JSON вызывает log/addError', async () => {
-    await store.dispatch('websocket/handleMessage', { data: 'not-json' })
-
-    expect(logActions.addError).toHaveBeenCalledTimes(1)
-    const callArgs = logActions.addError.mock.calls[0]
-    expect(callArgs[1]).toBeInstanceOf(SyntaxError)
-  })
-
-  test('handleMessage: sensor с невалидным payload не вызывает update', async () => {
-    await store.dispatch('websocket/handleMessage', {
-      data: JSON.stringify({
-        type: 'post',
-        request: 'sensor',
-        name: 'USER123',
-        payload: null
-      })
-    })
-
-    expect(configActions.handleValueUpdate).not.toHaveBeenCalled()
-  })
-
-  test('handleMessage: actuators обрабатывается как post-сообщение', async () => {
-    await establishConnection(store)
-
-    const msg = {
-      type: 'post',
-      request: 'actuators',
-      name: 'USER123',
-      payload: { value: 42 }
-    }
-
-    await store.dispatch('websocket/handleMessage', {
-      data: JSON.stringify(msg)
-    })
-
-    expect(configActions.handleValueUpdate).toHaveBeenCalledTimes(1)
-    const callArgs = configActions.handleValueUpdate.mock.calls[0]
-    expect(callArgs[1]).toEqual({
-      dID: 'USER123',
-      payload: { value: 42 },
-      type: 'actuators'
-    })
-  })
-
-  test('send: без сокета вызывает ошибку', async () => {
-    store.state.websocket.socket = null
-
-    const failingConnect = jest.fn(async () => {
-      throw new Error('WebSocket connection not established')
-    })
-
-    const failingStore = createStore({
-      modules: {
-        websocket: {
-          ...websocket,
-          actions: {
-            ...websocket.actions,
-            connect: failingConnect
-          }
-        },
-        config: {
-          namespaced: true,
-          actions: configActions
-        },
-        log: {
-          namespaced: true,
-          actions: logActions
-        }
-      },
-      getters: {
-        dID: () => 'USER123'
-      }
-    })
-
-    await expect(
-      failingStore.dispatch('websocket/send', { type: 'test' })
-    ).rejects.toThrow('WebSocket connection not established')
-  })
-
-  test('connect: при открытом сокете возвращает его сразу', async () => {
-    const mockSocket = new WebSocket('ws://localhost:1234')
-    mockSocket.readyState = WebSocket.OPEN
-    store.commit('websocket/SET_SOCKET', mockSocket)
-
-    const result = await store.dispatch('websocket/connect')
-    expect(result).toStrictEqual(mockSocket)
-  })
-
-  test('connect: с reconnectAttempts > 0 вызывает задержку', async () => {
-    store.commit('websocket/SET_RECONNECT_ATTEMPTS', 2)
-    const spy = jest.spyOn(global, 'setTimeout')
-
-    store.dispatch('websocket/connect')
-    jest.runAllTimers()
-
-    expect(spy).toHaveBeenCalledWith(expect.any(Function), 4000)
-  })
-})
+  test('не-JSON сообщение игнорируется', async () => {
+    const { store } = makeStore();
+    await expect(store.dispatch('websocket/handleMessage', { data: 'oops' })).resolves.toBeUndefined();
+  });
+});
