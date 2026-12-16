@@ -55,15 +55,8 @@ export default {
   },
 
   getters: {
-    popupState: (state) => ({
-      visiblePopup: state.visiblePopup,
-      messagePopup: state.messagePopup,
-      typePopup: state.typePopup,
-      durationPopup: state.durationPopup,
-    }),
     popupIsVisible: (state) => state.visiblePopup,
     popupMessage:   (state) => state.messagePopup,
     popupType:      (state) => state.typePopup,
-    popupDuration:  (state) => state.durationPopup,
   },
 };

@@ -136,7 +136,7 @@
 
 <script>
 import logger from '../store/modules/logger.js';
-import { mapGetters, mapActions } from 'vuex';
+import { mapActions } from 'vuex';
 import { formatDate, formatTimeWithHighlight } from '@/utils/timeUtils';
 import { extractTimePart, getTimeLimits } from '@/utils/timeFieldEditor';
 
@@ -183,12 +183,6 @@ export default {
   emits: ['delete-notification', 'getDataNotificationItem', 'field-selected'],
 
   computed: {
-    ...mapGetters(['level']),
-
-    userLevel() {
-      return this.level || 0;
-    },
-
     unit() {
       return this.notificationUnit || '';
     },

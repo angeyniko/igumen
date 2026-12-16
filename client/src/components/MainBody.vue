@@ -26,7 +26,6 @@
             :paramKey="item.paramKey"
             :setValue="item.setValue"
             :timeUpdated="item.timeDiff"
-            :roomTitle="''"
             :isSelected="isSelected(item)"
             @click="selectItem(item)"
           />

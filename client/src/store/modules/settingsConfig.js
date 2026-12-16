@@ -26,9 +26,6 @@ export default {
   state: () => ({
     loading: false,
     error: null,
-    permitSchedule: false,
-    permitNotifications: false,
-    permitStatistics: false,
   }),
 
   mutations: {
@@ -37,9 +34,6 @@ export default {
       state.error = error;
       if (error) logger.error('[settingsConfig] - SET_ERROR:', error);
     },
-    SET_PERMIT_SCHEDULE(state, value) { state.permitSchedule = value; },
-    SET_PERMIT_NOTIFICATIONS(state, value) { state.permitNotifications = value; },
-    SET_PERMIT_STATISTICS(state, value) { state.permitStatistics = value; },
   },
 
   actions: {
@@ -277,9 +271,6 @@ export default {
   },
 
   getters: {
-    getPermitSchedule: (state) => state.permitSchedule,
-    getPermitNotifications: (state) => state.permitNotifications,
-    getPermitStatistics: (state) => state.permitStatistics,
     isLoading: (state) => state.loading,
     error: (state) => state.error,
   },

@@ -2,7 +2,6 @@
 <template>
   <Teleport to="body">
     <div v-if="visibleDropdown" class="menu-dropdown-overlay" @click.self="close">
-        <!-- <div class="menu-dropdown-overlay" @click.self="close"> -->
       <div class="menu-dropdown" :style="positionStyle">
 <div
   v-for="(item, idx) in items"

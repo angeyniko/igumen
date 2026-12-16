@@ -143,7 +143,7 @@
 
 <script>
 import logger from '../store/modules/logger.js';
-import { mapGetters, mapActions } from 'vuex';
+import { mapActions } from 'vuex';
 import { formatDate} from '@/utils/timeUtils';
 
 const PERIODS = [0, 5, 15, 30, 60, 120, 180, 300, 720, 1440, 10080, 302400];
@@ -155,10 +155,6 @@ export default {
     statisticData: {
       type: Object,
       required: true,
-    },
-    statisticUnit: {
-      type: String,
-      default: null,
     },
     activeSelection: {
       type: Object,
@@ -174,23 +170,6 @@ export default {
   emits: ['delete-statistic', 'getDataStatisticItem', 'field-selected'],
 
   computed: {
-    ...mapGetters(['level']),
-
-    userLevel() {
-      return this.level || 0;
-    },
-
-    unit() {
-      return this.statisticUnit || '';
-    },
-
-    valueLabel() {
-      return this.statisticData.value || '???';
-    },
-
-    savePeriodOptions() {
-      return [0, 5, 15, 30, 60, 120, 180, 300, 720, 1440, 10080, 302400];
-    },
     savePeriodLabel() {
       return this.formatPeriodLabel(this.statisticData.savePeriod);
     },
@@ -214,11 +193,6 @@ export default {
         this.activeSelection?.field === fieldName
       );
     },
-
-  // selectValue (event, fieldName) {
-  //   event.stopPropagation();
-
-  // }, 
 
   toggleValue (event, fieldName) {
     event.stopPropagation();

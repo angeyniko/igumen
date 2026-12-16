@@ -71,7 +71,6 @@ export default {
     socket: null,
     connected: false,        // реактивный флаг (readyState сам по себе не реактивен)
     reconnectAttempts: 0,
-    explicitDisconnect: false,
   }),
 
   mutations: {
@@ -80,7 +79,6 @@ export default {
     SET_SOCKET(state, socket) { state.socket = socket ? markRaw(socket) : null; },
     SET_CONNECTED(state, v) { state.connected = !!v; },
     SET_RECONNECT_ATTEMPTS(state, n) { state.reconnectAttempts = n; },
-    SET_EXPLICIT_DISCONNECT(state, v) { state.explicitDisconnect = v; },
   },
 
   actions: {
@@ -97,7 +95,6 @@ export default {
 
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
-      commit('SET_EXPLICIT_DISCONNECT', false);
       dispatch('installNetworkListeners');
 
       connectPromise = new Promise((resolve, reject) => {
@@ -168,7 +165,7 @@ export default {
     // Экспоненциальная задержка с джиттером, без «сдачи» после N попыток —
     // для панели управления важнее вернуть связь, чем остановиться.
     scheduleReconnect({ state, commit, dispatch }) {
-      if (state.explicitDisconnect || reconnectTimer) return;
+      if (reconnectTimer) return;
       const attempt = state.reconnectAttempts;
       const delay = Math.min(RECONNECT_BASE * 2 ** attempt, RECONNECT_MAX) + Math.random() * 500;
       commit('SET_RECONNECT_ATTEMPTS', attempt + 1);
@@ -186,7 +183,7 @@ export default {
       listenersInstalled = true;
 
       const retryNow = () => {
-        if (state.explicitDisconnect || state.socket?.readyState === WebSocket.OPEN) return;
+        if (state.socket?.readyState === WebSocket.OPEN) return;
         commit('SET_RECONNECT_ATTEMPTS', 0);
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
@@ -209,13 +206,6 @@ export default {
       } catch (e) {
         logger.error('[WebSocket] onReconnected:', e.message);
       }
-    },
-
-    disconnect({ state, commit }) {
-      commit('SET_EXPLICIT_DISCONNECT', true);
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-      state.socket?.close();
     },
 
     /**

@@ -71,17 +71,6 @@ const store = createStore({
       state.settingsData = { ...manager.settingsData };
     },
 
-    RESET_SETTINGS_DATA(state) {
-      if (state.setpointsManager) {
-        state.setpointsManager.resetPayload();
-        state.settingsData = { ...state.setpointsManager.settingsData };
-      }
-    },
-
-    SET_SETTINGS_DATA(state, data) {
-      state.settingsData = data;
-    },
-
     UPDATE_PAYLOAD_DATA(state, payload) {
       const manager = state.setpointsManager;
       if (manager) {
@@ -161,15 +150,6 @@ const store = createStore({
     updateLimitsData({ commit }, limits) {
       commit('UPDATE_LIMITS_DATA', limits);
     },
-    resetSettingsData({ commit }) {
-      commit('RESET_SETTINGS_DATA');
-    },
-    setShowSetpoint({ commit }, value) {
-      commit('SHOW_SETPOINT', value);
-    },
-    hideSetpoint({ commit }) {
-      commit('SHOW_SETPOINT', false);
-    },
   },
 
   getters: {
@@ -181,7 +161,6 @@ const store = createStore({
 
     showSetpoint: (state) => state.showSetpoint,
     isAuthenticated: (state) => !!state.auth.token,
-    authStatus: (state) => state.auth.status,
     user: (state) => state.auth.user?.username || '',
     level: (state) => state.auth.level || 0,
     dID: (state) => state.auth.dID || null,

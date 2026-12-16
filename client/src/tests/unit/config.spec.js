@@ -130,11 +130,6 @@ describe('Vuex config module', () => {
       expect(localStorage.removeItem).toHaveBeenCalled();
     });
 
-    it('SET_DEVICE_TYPE обновляет deviceType', () => {
-      configModule.mutations.SET_DEVICE_TYPE(state, 'tablet');
-      expect(state.deviceType).toBe('tablet');
-    });
-
     // ── UPDATE_CONFIG_VALUE ───────────────────────────────────────────────────
     // ВНИМАНИЕ: мутация всегда записывает lastUpdate = nowMoscow().
     // Поле timestamp в payload игнорируется — это текущее поведение реализации.
@@ -278,15 +273,6 @@ describe('Vuex config module', () => {
       expect(configModule.getters.isMobile(state)).toBe(false);
       state.deviceMode = 'auto';
       expect(configModule.getters.isMobile(state)).toBe(true);
-    });
-
-    it('getMobile возвращает isMobile', () => {
-      expect(configModule.getters.getMobile(state, { isMobile: true })).toBe(true);
-    });
-
-    it('getDeviceType возвращает тип устройства', () => {
-      state.deviceType = 'phone';
-      expect(configModule.getters.getDeviceType(state)).toBe('phone');
     });
   });
 

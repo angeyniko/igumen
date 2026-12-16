@@ -174,7 +174,7 @@ describe('sortParams store module', () => {
     // switchSortKey handles empty array — без изменений
 
     // Исправляем setLimits: передаём объект с param, а не строку
-    it('setLimits uses cleaned key and commits limits', async () => {
+    it('setLimits uses cleaned key and dispatches limits', async () => {
       const context = {
         rootGetters,
         commit,
@@ -185,11 +185,11 @@ describe('sortParams store module', () => {
       sortParams.actions.setLimits(context, { param: 'dTemp' });
       await flushPromises();
 
-      expect(commit).toHaveBeenCalledWith('UPDATE_LIMITS', {
+      expect(context.dispatch).toHaveBeenCalledWith('updateLimitsData', {
         limHigh: 50,
         limLow: 5,
         limStep: 2
-      });
+      }, { root: true });
     });
 
 it('setLimits fallback to default on missing limits', async () => {
@@ -204,11 +204,11 @@ it('setLimits fallback to default on missing limits', async () => {
   await flushPromises();
 
   // Ожидаем запасные лимиты из кода: low=4, high=40, step=0.5
-  expect(commit).toHaveBeenCalledWith('UPDATE_LIMITS', {
+  expect(context.dispatch).toHaveBeenCalledWith('updateLimitsData', {
     limHigh: 40,
     limLow: 4,
     limStep: 0.5
-  });
+  }, { root: true });
 });
 
     // Добавим тест для случая valueType='deviation'
@@ -223,11 +223,11 @@ it('setLimits fallback to default on missing limits', async () => {
       await flushPromises();
 
       // Для deviation пределы пересчитываются: high/4 = 50/4 = 12.5, low = -12.5, step = 2/10 = 0.2
-      expect(commit).toHaveBeenCalledWith('UPDATE_LIMITS', {
+      expect(context.dispatch).toHaveBeenCalledWith('updateLimitsData', {
         limHigh: 13, // округление? В коде используется Math.round(high/4) → 13
         limLow: -13,
         limStep: 0.2
-      });
+      }, { root: true });
     });
   });
 });

@@ -77,7 +77,6 @@
             v-for="(statistic, index) in statistics"
             :key="statistic.id || `statistic-${index}`"
             :statisticData="statistic"
-            :statisticUnit="unit"
             :activeSelection="activeSelection"
             class="schedule-item"
             @getDataStatisticItem="checkDataStatisticItem"

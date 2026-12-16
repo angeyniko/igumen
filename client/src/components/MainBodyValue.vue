@@ -48,7 +48,6 @@ export default {
   props: {
     paramTitle: { type: String, required: true },
     paramKey: { type: String, default: '' },
-    roomTitle: { type: String, default: '' },   // не отображается (заголовок группы показывает комнату)
     value: { type: [Number, String], default: null },
     setValue: { type: [Number, String], default: null },
     unit: { type: String, default: '' },
