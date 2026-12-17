@@ -4,9 +4,9 @@
     <div class="header-bottom">
       <TopNav />
     </div>
-    <p style="width: 100%; height: 1px; background-color: var(--orange);"></p>
+    <p class="page-divider"></p>
 
-    <div style="padding: 0 10px;">
+    <div class="page-content">
       <h1>403 — Доступ запрещён</h1>
       <p>У вас недостаточно прав для просмотра этой страницы.</p>
       <router-link v-if="!isAuthenticated" to="/login">Авторизация</router-link>

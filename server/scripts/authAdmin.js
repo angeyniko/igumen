@@ -29,7 +29,7 @@ async function main() {
       const [username, newPassword] = args;
       if (!username || !newPassword) throw new Error('usage: setPassword <username> <newPassword>');
       const u = await userStore.setPassword(username, newPassword);
-      console.log(`OK. Пароль для "${u.username}" обновлён.`);
+      console.log(`OK. Пароль для "${u.username}" обновлён. При входе пользователь должен будет его сменить.`);
       break;
     }
 
@@ -42,6 +42,7 @@ async function main() {
         username, password, parseInt(level, 10), dID, sourceName || dID
       );
       console.log('OK. Создан пользователь:', res.user);
+      console.log('При первом входе пользователь должен будет сменить пароль.');
       break;
     }
 

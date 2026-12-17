@@ -4,15 +4,14 @@
     <div class="header-bottom">
       <TopNav />
     </div>
-    <p style="width: 100%; height: 1px; background-color: var(--orange);"></p>
+    <p class="page-divider"></p>
 
-    <div>
-      <h1>Profile</h1>
-      <p>Welcome, {{ user?.username }}!</p>
+    <div class="page-content">
+      <h1>Профиль</h1>
+      <p>Пользователь: {{ user }}</p>
       <div>
-        <button @click="confirmLogout" :disabled="isLoading">
-          <span v-if="isLoading">Выход...</span>
-          <span v-else>Выход</span>
+        <button :disabled="isLoading" @click="confirmLogout">
+          {{ isLoading ? 'Выход…' : 'Выход' }}
         </button>
         <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
       </div>
@@ -21,50 +20,45 @@
 </template>
 
 <script>
-import { ref, computed } from 'vue';
-import { useStore } from 'vuex';
-import { useRouter } from 'vue-router';
+import { mapGetters } from 'vuex';
 import TopNav from '@/components/TopNav.vue';
+import logger from '../store/modules/logger.js';
 
 export default {
   name: 'AppProfile',
   components: { TopNav },
 
-  setup() {
-    const store = useStore();
-    const router = useRouter();
-
-    const isLoading = ref(false);
-    const errorMessage = ref('');
-    const user = computed(() => store.state.auth.user);
-
-    const confirmLogout = () => {
-      if (window.confirm('Вы уверены, что хотите выйти?')) {
-        handleLogout();
-      }
-    };
-
-    const handleLogout = async () => {
-      try {
-        isLoading.value = true;
-        errorMessage.value = '';
-        await store.dispatch('auth/logout');
-        router.push('/login');
-      } catch (error) {
-        errorMessage.value = 'Ошибка выхода из системы';
-        console.error('Ошибка:', error);
-      } finally {
-        isLoading.value = false;
-      }
-    };
-
+  data() {
     return {
-      handleLogout,
-      isLoading,
-      errorMessage,
-      confirmLogout,
-      user,
+      isLoading: false,
+      errorMessage: '',
     };
+  },
+
+  computed: {
+    ...mapGetters(['user']),
+  },
+
+  methods: {
+    confirmLogout() {
+      if (window.confirm('Вы уверены, что хотите выйти?')) {
+        this.handleLogout();
+      }
+    },
+
+    async handleLogout() {
+      this.isLoading = true;
+      this.errorMessage = '';
+      try {
+        await this.$store.dispatch('auth/logout');
+        this.$router.push('/login');
+      } catch (error) {
+        this.errorMessage = 'Ошибка выхода из системы';
+        logger.error('[AppProfile] - handleLogout -', error);
+      } finally {
+        this.isLoading = false;
+      }
+    },
   },
 };
 </script>

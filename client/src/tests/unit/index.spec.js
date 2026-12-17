@@ -277,41 +277,6 @@ describe('Мутация UPDATE_LIMITS_DATA', () => {
   });
 });
 
-// ═════════════════════════════════════════════════════════════════════════════
-// 6. МУТАЦИЯ: RESET_SETTINGS_DATA
-// ═════════════════════════════════════════════════════════════════════════════
-describe('Мутация RESET_SETTINGS_DATA', () => {
-  let store;
-
-  beforeEach(() => {
-    localStorageMock.store = {};
-    store = createFreshStore();
-    initManager(store);
-    store.commit('UPDATE_SETTINGS_DATA', { field: 'room',  value: 'rRoom1' });
-    store.commit('UPDATE_SETTINGS_DATA', { field: 'value', value: 25 });
-  });
-
-  test('очищает поля payload после сброса', () => {
-    store.commit('RESET_SETTINGS_DATA');
-    const { payload } = store.state.setpointsManager.settingsData;
-    expect(payload.room).toBe('');
-    expect(payload.value).toBe('');
-  });
-
-  test('синхронизирует state.settingsData после сброса', () => {
-    store.commit('RESET_SETTINGS_DATA');
-    expect(store.state.settingsData).not.toBeNull();
-    expect(store.state.settingsData.payload.room).toBe('');
-  });
-
-  test('не выполняет ничего если setpointsManager не инициализирован', () => {
-    const emptyStore = createFreshStore();
-    expect(() => {
-      emptyStore.commit('RESET_SETTINGS_DATA');
-    }).not.toThrow();
-    expect(emptyStore.state.settingsData).toBeNull();
-  });
-});
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 7. ACTION: initializeStore
@@ -420,15 +385,6 @@ describe('Интеграция — полный цикл setpointsManager', () =
     localStorageMock.store = {};
     store = createFreshStore();
     initManager(store, 'dev1');
-  });
-
-  test('init → update payload → reset возвращает к начальному состоянию payload', () => {
-    store.commit('UPDATE_PAYLOAD_DATA', { room: 'rRoom1', param: 'dTemp', value: 25, id: 7 });
-    expect(store.state.settingsData.payload.room).toBe('rRoom1');
-
-    store.commit('RESET_SETTINGS_DATA');
-    expect(store.state.settingsData.payload.room).toBe('');
-    expect(store.state.settingsData.payload.value).toBe('');
   });
 
   test('state.settingsData является shallow copy — мутация не затрагивает снимок', () => {

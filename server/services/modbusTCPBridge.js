@@ -9,8 +9,9 @@
 // поэтому VUE и handlePostNodeRED ничего не знают про Modbus.
 //
 // Конфигурация (conf.env):
-//   MODBUS_DID     — dID пользователя, в чей файл .configData/<dID>.json пишем.
-//   MODBUS_DEVICE  — id устройства из MODBUS_DEVICES, к которому привязана карта.
+//   MODBUS_DID      — dID пользователя, в чей файл <DATA_DIR>/<dID>.json пишем.
+//   MODBUS_DEVICE   — id устройства из MODBUS_DEVICES, к которому привязана карта.
+//   MODBUS_MAP_FILE — путь к карте тегов (по умолчанию <DATA_DIR>/modbusMap.json).
 //
 // Формат публикации:
 //   item_type приводится к VUE-контракту:
@@ -27,7 +28,6 @@ const modbusManager = require('../classes/modBusTCPManager');
 const wsManager = require('../classes/wsManager');
 const { addMessageToQueue } = require('./messageStore.js');
 const logger = require('./logger.js');
-logger.initLogging();
 
 const BRIDGE_ID = 'modbus-bridge';
 
@@ -379,12 +379,15 @@ async function writeTag(tag, input) {
 // ---------------------------------------------------------------------------
 // Жизненный цикл
 // ---------------------------------------------------------------------------
-function init({ broadcast, targets } = {}) {
+function init({ broadcast, targets, mapFile } = {}) {
   broadcastFn = broadcast;
   broadcastTargets = targets;
 
-  const dataDir = process.env.DATA_DIR || '.configData';
-  const file = path.resolve(dataDir, 'modbusMap.json');
+  const file = path.resolve(
+    mapFile
+    || process.env.MODBUS_MAP_FILE
+    || path.join(process.env.DATA_DIR || './configData', 'modbusMap.json')
+  );
   logger.logInfoMessage(`[modbusBridge] - читаем карту тегов: ${file}`);
 
   let map;
@@ -398,19 +401,9 @@ function init({ broadcast, targets } = {}) {
   const defaultDID      = process.env.MODBUS_DID    || map.dID      || null;
   const defaultDeviceId = process.env.MODBUS_DEVICE || map.deviceId || null;
 
-  if (!defaultDID) {
-    logger.logErrorMessage(
-      '[modbusBridge] - ❌ dID не задан. Установите MODBUS_DID в conf.env или "dID" в корне modbusMap.json'
-    );
-    return 0;
-  }
-  if (!defaultDeviceId) {
-    logger.logErrorMessage(
-      '[modbusBridge] - ❌ deviceId не задан. Установите MODBUS_DEVICE в conf.env или "deviceId" в корне modbusMap.json'
-    );
-    return 0;
-  }
-  if (!modbusManager.hasDevice(defaultDeviceId)) {
+  // Значения по умолчанию необязательны: dID и deviceId можно задать у каждого тега.
+  // Тег без них отклоняется в normalizeTag.
+  if (defaultDeviceId && !modbusManager.hasDevice(defaultDeviceId)) {
     logger.logErrorMessage(
       `[modbusBridge] - ❌ deviceId "${defaultDeviceId}" отсутствует в MODBUS_DEVICES — опрос не стартует`
     );

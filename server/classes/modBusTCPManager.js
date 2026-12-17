@@ -16,7 +16,6 @@
 const net = require('net');
 const EventEmitter = require('events');
 const logger = require('../services/logger.js');
-logger.initLogging();
 
 const FC = {
   READ_COILS: 0x01,
@@ -90,8 +89,6 @@ class ModbusDevice extends EventEmitter {
     this.tid = 0;
     this.attempt = 0;
     this.reconnectTimer = null;
-    this.lastError = null;
-    this.lastActivity = null;
 
     this.tag = `${this.id}(${this.host}:${this.port})`;
   }
@@ -114,7 +111,6 @@ class ModbusDevice extends EventEmitter {
       sock.setTimeout(0);
       this.connected = true;
       this.attempt = 0;
-      this.lastActivity = Date.now();
       logger.logInfoMessage(`[ModbusDevice] - ✅ ${this.tag} - соединение установлено`);
       this.emit('connect');
       this._next();
@@ -127,7 +123,6 @@ class ModbusDevice extends EventEmitter {
       if (sock === this.socket) this._onData(chunk);
     });
     sock.on('error', (err) => {
-      this.lastError = err.message;
       logger.logErrorMessage(`[ModbusDevice] - ❌ ${this.tag} - ошибка сокета: ${err.message}`);
       this.emit('fault', err);
     });
@@ -231,7 +226,6 @@ class ModbusDevice extends EventEmitter {
 
   _onData(chunk) {
     this.buffer = Buffer.concat([this.buffer, chunk]);
-    this.lastActivity = Date.now();
     logger.logDevMessage(`[ModbusDevice] - 📩 ${this.tag} - получено ${chunk.length} байт, в буфере ${this.buffer.length}`);
 
     while (this.buffer.length >= 7) {
@@ -337,22 +331,6 @@ class ModbusDevice extends EventEmitter {
     return true;
   }
 
-  async writeMultipleCoils(address, values) {
-    if (!Array.isArray(values)) throw new ModbusError('values must be an array', { code: 'EARGS' });
-    const qty = values.length;
-    checkRange(address, qty, 1968);
-    const byteCount = Math.ceil(qty / 8);
-    const pdu = Buffer.alloc(6 + byteCount);
-    pdu.writeUInt8(FC.WRITE_MULTIPLE_COILS, 0);
-    pdu.writeUInt16BE(address, 1);
-    pdu.writeUInt16BE(qty, 3);
-    pdu.writeUInt8(byteCount, 5);
-    values.forEach((v, i) => { if (v) pdu[6 + (i >> 3)] |= 1 << (i & 7); });
-    logger.logInfoMessage(`[ModbusDevice] - ✍️ ${this.tag} - запись coils[${address}..${address + qty - 1}] = [${values}]`);
-    await this._request(pdu);
-    return true;
-  }
-
   async writeMultipleRegisters(address, values) {
     if (!Array.isArray(values) || !values.every(isUInt16)) {
       throw new ModbusError('values must be an array of uint16', { code: 'EARGS' });
@@ -368,19 +346,6 @@ class ModbusDevice extends EventEmitter {
     logger.logInfoMessage(`[ModbusDevice] - ✍️ ${this.tag} - запись registers[${address}..${address + qty - 1}] = [${values}]`);
     await this._request(pdu);
     return true;
-  }
-
-  getStatus() {
-    return {
-      id: this.id,
-      host: this.host,
-      port: this.port,
-      unitId: this.unitId,
-      connected: this.connected,
-      queueLength: this.queue.length,
-      lastActivity: this.lastActivity,
-      lastError: this.lastError
-    };
   }
 }
 
@@ -419,38 +384,8 @@ class ModbusManager extends EventEmitter {
     return device;
   }
 
-  removeDevice(id) {
-    const device = this.devices.get(id);
-    if (!device) return false;
-    for (const key of [...this.polls.keys()]) {
-      if (key.startsWith(`${id}:`)) this._stopPollKey(key);
-    }
-    device.close();
-    this.devices.delete(id);
-    logger.logInfoMessage(`[ModbusManager] - 🗑 Устройство удалено: ${id}`);
-    return true;
-  }
-
   hasDevice(id) { return this.devices.has(id); }
-  getDevice(id) { return this.devices.get(id) || null; }
   isConnected(id) { return Boolean(this.devices.get(id)?.connected); }
-  getAllStatus() { return [...this.devices.values()].map((d) => d.getStatus()); }
-
-  // Статус всех опросов — для наблюдения
-  getPollsStatus() {
-    const out = [];
-    for (const [key, s] of this.polls.entries()) {
-      out.push({
-        key,
-        active: s.active,
-        baseInterval: s.baseInterval,
-        currentInterval: s.currentInterval,
-        consecutiveErrors: s.consecutiveErrors,
-        backoffStep: s.backoffStep
-      });
-    }
-    return out;
-  }
 
   // Универсальный вызов: manager.call('relay1', 'readHoldingRegisters', 0, 10)
   call(id, method, ...args) {
@@ -501,7 +436,6 @@ class ModbusManager extends EventEmitter {
       errorThreshold,
       maxInterval,
       backoffMultiplier: backoffMult,
-      lastErrorAt: null,
       lastSuccessAt: null
     };
     this.polls.set(key, state);
@@ -530,7 +464,6 @@ class ModbusManager extends EventEmitter {
           if (state.active) this.emit('data', { deviceId, name, values, ts: Date.now() });
         } catch (err) {
           state.consecutiveErrors++;
-          state.lastErrorAt = Date.now();
 
           // Сколько раз уже нужно было увеличить интервал
           const expectedStep = Math.floor(state.consecutiveErrors / state.errorThreshold);

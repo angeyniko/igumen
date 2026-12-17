@@ -1,45 +1,49 @@
-const dotenv = require('dotenv'); // Подключаем .ENV файл с переменными окружения
-dotenv.config({ path: './conf.env', override: true }); 
+'use strict';
 
-const logLevel = process.env.LOG_LEVEL || 'info';
+require('./env');
 
-let logInfo = false;
-let logDev = false;
-let logError = false;
+// Уровни по возрастанию «тишины»: dev < info < warn < error < silent.
+// Ошибки печатаются на всех уровнях, кроме silent.
+const LEVELS = { dev: 0, info: 1, warn: 2, error: 3, silent: 4 };
+const ALIASES = { debug: 'dev', production: 'info', prod: 'info' };
 
-// Инициализация уровней логирования
-function initLogging() {
-  if (logLevel === 'dev') {
-    logDev = true;
-    logInfo = true;
-    logError = true;
-  } else if (logLevel === 'error') {
-    logInfo = true;
-    logError = true;
-  } else if (logLevel === 'info') {
-    logInfo = true;
-  }
+let current = LEVELS.info;
+
+function resolveLevel(raw) {
+  const name = String(raw || 'info').toLowerCase();
+  return LEVELS[ALIASES[name] ?? name] ?? LEVELS.info;
 }
 
-// Функции для безопасного логирования
-function logInfoMessage(message) {
-  if (logInfo) console.log(`${message}`);
+function initLogging(level = process.env.LOG_LEVEL) {
+  current = resolveLevel(level);
 }
 
-function logDevMessage(message) {
-  if (logDev) console.log(`[DEV] ${message}`);
+const enabled = (name) => current <= LEVELS[name];
+
+function logDevMessage(message, ...args) {
+  if (enabled('dev')) console.log(`[DEV] ${message}`, ...args);
 }
 
-function logErrorMessage(message) {
-  if (logError) console.error(`[ERROR] ${message}`);
+function logInfoMessage(message, ...args) {
+  if (enabled('info')) console.log(`${message}`, ...args);
 }
+
+function logWarnMessage(message, ...args) {
+  if (enabled('warn')) console.warn(`[WARN] ${message}`, ...args);
+}
+
+function logErrorMessage(message, ...args) {
+  if (enabled('error')) console.error(`[ERROR] ${message}`, ...args);
+}
+
+initLogging();
 
 module.exports = {
-  logInfo: () => logInfo,
-  logDev: () => logDev,
-  logError: () => logError,
-  logInfoMessage,
+  LEVELS,
+  initLogging,
+  resolveLevel,
   logDevMessage,
+  logInfoMessage,
+  logWarnMessage,
   logErrorMessage,
-  initLogging
 };

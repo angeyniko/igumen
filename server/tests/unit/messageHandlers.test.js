@@ -1,492 +1,163 @@
 // tests/unit/messageHandlers.test.js
-const WebSocket = require('ws');
-const {
-  handlePostNodeRED,
-  handleAuth,
-  handleGet,
-  handlePost,
-  handleResponse,
-  handleSet,
-  handleError
-} = require('../../services/messageHandlers');
-const DBManager = require('../../services/db');
-const { loginUser, verifyToken } = require('../../auth');
-const { writeFileSafely, readFileSafely } = require('../../services/configStore');
-const { nodeRedClients } = require('../../services/clientsStore');
+jest.mock('../../classes/wsManager', () => ({
+  sendToConnection: jest.fn(),
+  updateConnection: jest.fn(),
+  VUE_connections: new Map(),
+}));
+
+const fs = require('fs');
 const wsManager = require('../../classes/wsManager');
+const auth = require('../../services/auth');
+const { fileCache, readFileSafely } = require('../../services/configStore');
+const {
+  handlePost,
+  handleGet,
+  handleAuth,
+  handlePostNodeRED,
+} = require('../../services/messageHandlers');
 
-// Мокируем все зависимости
-jest.mock('../../services/db');
-jest.mock('../../auth');
-jest.mock('../../services/configStore');
-jest.mock('../../services/clientsStore');
-jest.mock('../../classes/wsManager');
-jest.mock('jsonwebtoken');
-jest.mock('bcryptjs');
+const DID = 'home_1';
+const CLIENT = 'c1';
 
-// Мокируем logger
-jest.mock('../../services/logger.js', () => ({
-  logDevMessage: jest.fn(),
-  logInfoMessage: jest.fn(),
-  logErrorMessage: jest.fn()
-}));
-const logger = require('../../services/logger.js');
+const post = (request, payload) => ({ type: 'post', request, name: DID, payload });
+const sent = () => wsManager.sendToConnection.mock.calls.map(([, , type, request, , payload]) => ({ type, request, payload }));
 
-// Мокируем tableDB
-jest.mock('../../services/tableDB', () => ({
-  registerUser: jest.fn(),
-  linkDataSourceToUser: jest.fn()
-}));
-const tableDB = require('../../services/tableDB');
+async function seedConfig() {
+  await handlePostNodeRED('nodered', {
+    type: 'post', name: DID, request: 'setpoints',
+    payload: { room: 'room1', item_name: 'sTemp', item_value: 20, item_type: 'num' },
+  });
+  await handlePostNodeRED('nodered', {
+    type: 'post', name: DID, request: 'system',
+    payload: { room: 'room1', item_name: 'pump', item_value: 0, item_type: 'xStatus' },
+  });
+}
 
-describe('messageHandlers', () => {
-  let mockWs;
-  let mockClientId;
+beforeEach(async () => {
+  fileCache.clear();
+  fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true });
+  await seedConfig();
+  wsManager.sendToConnection.mockClear();
+  delete Object.prototype.polluted;
+});
 
-  beforeEach(() => {
-    // Создаем mock WebSocket и clientId
-    mockWs = {
-      send: jest.fn(),
-      readyState: WebSocket.OPEN
-    };
+afterAll(() => {
+  delete Object.prototype.polluted;
+});
 
-    mockClientId = global.mockWebSocketData.clientId;
-
-    // Настраиваем моки
-    jest.clearAllMocks();
-    
-    // Моки для клиентов store
-    nodeRedClients.get = jest.fn().mockReturnValue({ output: mockWs });
-    
-    // Моки для auth
-    loginUser.mockResolvedValue({
-      success: true,
-      token: 'mock-jwt-token',
-      username: 'testuser',
-      userlevel: 1,
-      dID: 'test-did-123'
-    });
-
-    // Моки для configStore
-    readFileSafely.mockResolvedValue({
-      data: global.mockConfigData.validConfig,
-      dataDir: process.env.DATA_DIR,
-      filePath: `${process.env.DATA_DIR}/test-device-123.json`
-    });
-
-    writeFileSafely.mockResolvedValue();
-
-    // Моки для DBManager методов
-    DBManager.fetchUsers = jest.fn();
-    DBManager.fetchDataSources = jest.fn();
-    DBManager.createDB = jest.fn();
-    DBManager.createTableDID = jest.fn();
-    DBManager.query = jest.fn();
-    DBManager.checkTableExists = jest.fn();
-    DBManager.checkRecordExists = jest.fn();
-
-    // Моки для wsManager
-    wsManager.sendToConnection = jest.fn();
-    wsManager.updateConnection = jest.fn();
+describe('handlePost — setpoints', () => {
+  test('значение в пределах лимита сохраняется и пересылается', async () => {
+    const res = await handlePost(CLIENT, post('setpoints', { room: 'room1', key: 'Temp', setKey: 'sTemp', value: 22 }));
+    expect(res).toEqual({ ok: true, forward: true });
+    const { data } = await readFileSafely(DID, 'config');
+    expect(data.room1.setpoints.sTemp.value).toBe(22);
+    expect(sent()).toContainEqual(expect.objectContaining({ type: 'response', request: 'config' }));
   });
 
-  describe('handlePostNodeRED', () => {
-    test('должен успешно обрабатывать запрос sensor от NodeRED', async () => {
-      const message = {
-        name: 'test-device-123',
-        request: 'sensor',
-        payload: {
-          room: 'living_room',
-          item_name: 'temperature',
-          item_value: 22.5,
-          item_type: 'number',
-          title: 'Living Room',
-          group: 'climate'
-        }
-      };
-
-      const result = await handlePostNodeRED(mockClientId, message);
-
-      expect(result).toBe('ok');
-      expect(readFileSafely).toHaveBeenCalledWith('test-device-123');
-      expect(writeFileSafely).toHaveBeenCalled();
-    });
-
-    test('должен создавать новую комнату если она не существует', async () => {
-      const message = {
-        name: 'test-device-123',
-        request: 'sensor',
-        payload: {
-          room: 'new_room',
-          item_name: 'humidity',
-          item_value: 45,
-          item_type: 'number'
-        }
-      };
-
-      const result = await handlePostNodeRED(mockClientId, message);
-
-      expect(result).toBe('ok');
-      expect(writeFileSafely).toHaveBeenCalled();
-    });
-
-    test('должен возвращать ошибку при отсутствии обязательных полей', async () => {
-      const message = {
-        name: 'test-device-123',
-        request: 'sensor',
-        payload: {
-          room: '',
-          item_name: '',
-          item_value: undefined
-        }
-      };
-
-      await expect(handlePostNodeRED(mockClientId, message))
-        .rejects
-        .toThrow('Missing required fields');
-    });
+  test('значение вне лимита отклоняется, файл не меняется, пересылки нет', async () => {
+    const res = await handlePost(CLIENT, post('setpoints', { room: 'room1', key: 'Temp', setKey: 'sTemp', value: 99 }));
+    expect(res).toEqual({ ok: false, forward: false });
+    const { data } = await readFileSafely(DID, 'config');
+    expect(data.room1.setpoints.sTemp.value).toBe(20);
+    expect(sent()).toContainEqual(expect.objectContaining({
+      type: 'error', request: 'setpointError', payload: expect.objectContaining({ code: 'OUT_OF_RANGE' }),
+    }));
   });
 
-  describe('handleAuth', () => {
-    test('должен успешно обрабатывать login запрос', async () => {
-      const data = {
-        request: 'login',
-        name: 'test-device',
-        payload: {
-          username: 'testuser',
-          password: 'testpassword123'
-        }
-      };
+  test('нечисловое значение отклоняется', async () => {
+    const res = await handlePost(CLIENT, post('setpoints', { room: 'room1', key: 'Temp', setKey: 'sTemp', value: 'abc' }));
+    expect(res.ok).toBe(false);
+  });
+});
 
-      await handleAuth(mockClientId, data);
-
-      expect(loginUser).toHaveBeenCalledWith('testuser', 'testpassword123');
-      expect(wsManager.updateConnection).toHaveBeenCalledWith(
-        'VUE_connections',
-        mockClientId,
-        expect.any(Number),
-        'test-did-123'
-      );
-      expect(wsManager.sendToConnection).toHaveBeenCalledWith(
-        'VUE_connections',
-        mockClientId,
-        'response',
-        'loginSuccess',
-        'test-did-123',
-        expect.objectContaining({
-          token: 'mock-jwt-token',
-          username: 'testuser',
-          userlevel: 1
-        })
-      );
-    });
-
-    test('должен отправлять ошибку при неудачном login', async () => {
-      loginUser.mockResolvedValueOnce({
-        error: 'Invalid credentials',
-        code: 'AUTH_ERROR',
-        dID: 'test-device'
-      });
-
-      const data = {
-        request: 'login',
-        name: 'test-device',
-        payload: {
-          username: 'testuser',
-          password: 'wrongpassword'
-        }
-      };
-
-      await handleAuth(mockClientId, data);
-
-      expect(wsManager.sendToConnection).toHaveBeenCalledWith(
-        'VUE_connections',
-        mockClientId,
-        'error',
-        'loginError',
-        'test-device',
-        expect.objectContaining({
-          code: 'AUTH_ERROR',
-          message: 'Invalid credentials'
-        })
-      );
-    });
+describe('prototype pollution', () => {
+  test.each([
+    ['addschedules', { room: '__proto__', param: 'polluted', configData: { id: 1 } }],
+    ['addnotifications', { room: 'room1', param: '__proto__', configData: { id: 1 } }],
+    ['updateschedules', { room: 'room1', param: 'p', id: 1, value_name: '__proto__', value: { polluted: 1 } }],
+    ['setpoints', { room: '__proto__', key: 'Temp', setKey: 'polluted', value: 20 }],
+    ['system', { room: 'room1', item_name: '__proto__', value: 1 }],
+  ])('%s с опасным ключом отклоняется', async (request, payload) => {
+    const res = await handlePost(CLIENT, post(request, payload));
+    expect(res.ok).toBe(false);
+    expect({}.polluted).toBeUndefined();
+    expect(Object.prototype.polluted).toBeUndefined();
   });
 
-  describe('handleGet', () => {
-    test('должен успешно обрабатывать fetchUsers запрос', async () => {
-      const mockUsers = [{ id: 1, username: 'user1' }, { id: 2, username: 'user2' }];
-      DBManager.fetchUsers.mockResolvedValue(mockUsers);
+  test('NodeRED-сообщение с опасным ключом отклоняется', async () => {
+    await expect(handlePostNodeRED('nodered', {
+      type: 'post', name: DID, request: '__proto__',
+      payload: { room: 'room1', item_name: 'polluted', item_value: 1 },
+    })).rejects.toMatchObject({ code: 'BAD_KEY' });
+    expect({}.polluted).toBeUndefined();
+  });
+});
 
-      const data = {
-        request: 'fetchUsers',
-        name: 'test-device'
-      };
-
-      await handleGet(mockClientId, data);
-
-      expect(DBManager.fetchUsers).toHaveBeenCalled();
-      expect(wsManager.sendToConnection).toHaveBeenCalledWith(
-        'VUE_connections',
-        mockClientId,
-        'response',
-        'fetchUsersSuccess',
-        'test-device',
-        { users: mockUsers }
-      );
-    });
-
-    test('должен успешно обрабатывать config запрос', async () => {
-      const data = {
-        request: 'config',
-        name: 'test-device-123'
-      };
-
-      await handleGet(mockClientId, data);
-
-      expect(readFileSafely).toHaveBeenCalledWith('test-device-123');
-      expect(wsManager.sendToConnection).toHaveBeenCalledWith(
-        'VUE_connections',
-        mockClientId,
-        'response',
-        'config',
-        'test-device-123',
-        global.mockConfigData.validConfig
-      );
-    });
-
-    test('должен отправлять ошибку при отсутствии имени конфига', async () => {
-      const data = {
-        request: 'config',
-        name: null
-      };
-
-      await handleGet(mockClientId, data);
-
-      expect(wsManager.sendToConnection).toHaveBeenCalledWith(
-        'VUE_connections',
-        mockClientId,
-        'error',
-        'configError',
-        null,
-        expect.objectContaining({
-          message: '[messageHandlers] - Не указано имя конфига в запросе',
-          code: 'config_read_error'
-        })
-      );
-    });
+describe('dID и путь к файлу', () => {
+  test('handleGet с dID вне каталога данных отвечает ошибкой и ничего не читает', async () => {
+    await handleGet(CLIENT, { type: 'get', request: 'config', name: '../package' });
+    expect(sent()).toEqual([
+      expect.objectContaining({ type: 'error', request: 'configError', payload: expect.objectContaining({ code: 'BAD_DID' }) }),
+    ]);
   });
 
-  describe('handlePost', () => {
-    test('должен успешно обрабатывать createUser запрос', async () => {
-      const mockNewUser = { id: 3, username: 'newuser' };
-      tableDB.registerUser.mockResolvedValue({ user: mockNewUser });
-
-      DBManager.createDB.mockResolvedValue();
-      DBManager.createTableDID.mockResolvedValue();
-
-      const data = {
-        request: 'createUser',
-        name: 'test-device',
-        payload: {
-          username: 'newuser',
-          password: 'password123',
-          dataSource: 'new_db',
-          permissionLevel: 1
-        }
-      };
-
-      await handlePost(mockClientId, data);
-
-      expect(tableDB.registerUser).toHaveBeenCalled();
-      expect(DBManager.createDB).toHaveBeenCalled();
-      expect(DBManager.createTableDID).toHaveBeenCalled();
-      expect(wsManager.sendToConnection).toHaveBeenCalledWith(
-        'VUE_connections',
-        mockClientId,
-        'response',
-        'createUserSuccess',
-        'test-device',
-        { user: mockNewUser }
-      );
-    });
-
-    test('должен обрабатывать setpoint запрос', async () => {
-      const data = {
-        request: 'setpoints',
-        name: 'test-device-123',
-        payload: {
-          room: 'living_room',
-          param: 'target_temperature',
-          value: 24
-        }
-      };
-
-      await handlePost(mockClientId, data);
-
-      expect(readFileSafely).toHaveBeenCalledWith('test-device-123');
-      expect(writeFileSafely).toHaveBeenCalled();
-    });
+  test('handleGet игнорирует неизвестный request', async () => {
+    await handleGet(CLIENT, { type: 'get', request: 'users', name: DID });
+    expect(sent()).toEqual([]);
   });
 
-  describe('handleResponse', () => {
-    test('должен успешно обрабатывать config response', async () => {
-      const configData = global.mockConfigData.validConfig;
-      const data = {
-        request: 'config',
-        name: 'test-device-123',
-        payload: { thermostat: configData }
-      };
+  test('NodeRED не может записать файл вне каталога данных', async () => {
+    await expect(handlePostNodeRED('nodered', {
+      type: 'post', name: '../../evil', request: 'sensors',
+      payload: { room: 'r', item_name: 'i', item_value: 1 },
+    })).rejects.toMatchObject({ code: 'BAD_DID' });
+  });
+});
 
-      DBManager.checkRecordExists.mockResolvedValue({ exists: false });
-      DBManager.query.mockResolvedValue({
-        rows: [{ id: 1, name: 'thermostat', update_date: new Date() }]
-      });
+describe('schedules', () => {
+  test('add / update / del', async () => {
+    await handlePost(CLIENT, post('addschedules', { room: 'room1', param: 'p', configData: { id: 7, start: '08:00' } }));
+    await handlePost(CLIENT, post('updateschedules', { room: 'room1', param: 'p', id: 7, value_name: 'start', value: '09:00', updated: 'now' }));
+    let { data } = await readFileSafely(DID, 'schedules');
+    expect(data.room1.p).toEqual([{ id: 7, start: '09:00', updatedAt: 'now' }]);
 
-      await handleResponse(mockClientId, data);
-
-      expect(DBManager.checkRecordExists).toHaveBeenCalled();
-      expect(DBManager.query).toHaveBeenCalled();
-      expect(wsManager.sendToConnection).toHaveBeenCalledWith(
-        'nRED_connections',
-        mockClientId,
-        'response',
-        'configSaved',
-        'test-device-123',
-        expect.any(Object)
-      );
-    });
-
-    test('должен отправлять configExists если конфиг уже существует', async () => {
-      const data = {
-        request: 'config',
-        name: 'test-device-123',
-        payload: { thermostat: global.mockConfigData.validConfig }
-      };
-
-      DBManager.checkRecordExists.mockResolvedValue({ exists: true, id: 42 });
-
-      await handleResponse(mockClientId, data);
-
-      expect(wsManager.sendToConnection).toHaveBeenCalledWith(
-        'nRED_connections',
-        mockClientId,
-        'response',
-        'configExists',
-        'test-device-123',
-        expect.objectContaining({
-          exists: true,
-          id: 42
-        })
-      );
-    });
+    const res = await handlePost(CLIENT, post('delschedules', { room: 'room1', param: 'p', Ids: [7] }));
+    expect(res.ok).toBe(true);
+    ({ data } = await readFileSafely(DID, 'schedules'));
+    expect(data).toEqual({});
+    expect(sent()).toContainEqual(expect.objectContaining({ request: 'delScheduleSuccess' }));
   });
 
-  describe('handleSet и handleError', () => {
-    test('handleSet должен логировать вызов', async () => {
-      const data = { request: 'test' };
+  test('del без совпадений не пишет файл и отвечает NoMatch', async () => {
+    await handlePost(CLIENT, post('addschedules', { room: 'room1', param: 'p', configData: { id: 1 } }));
+    wsManager.sendToConnection.mockClear();
+    await handlePost(CLIENT, post('delschedules', { room: 'room1', param: 'p', Ids: [99] }));
+    expect(sent().map((m) => m.request)).toEqual(['delScheduleNoMatch']);
+  });
+});
 
-      await handleSet(mockClientId, data);
-
-      expect(logger.logDevMessage).toHaveBeenCalledWith(
-        '[messageHandlers] - handleSet - Переходим к проверке сообщения типа set.'
-      );
-    });
-
-    test('handleError должен логировать вызов', async () => {
-      const data = { request: 'test' };
-
-      await handleError(mockClientId, data);
-
-      expect(logger.logDevMessage).toHaveBeenCalledWith(
-        '[messageHandlers] - handleError - Переходим к проверке сообщения типа Error'
-      );
-    });
+describe('служебные и неизвестные запросы не пересылаются', () => {
+  test('wsConnect → ok, forward: false', async () => {
+    const res = await handlePost(CLIENT, post('wsConnect', {}));
+    expect(res).toEqual({ ok: true, forward: false });
   });
 
-  describe('Интеграционные тесты с глобальными данными', () => {
-    test('должен использовать глобальные mock данные для config', async () => {
-      const data = {
-        request: 'config',
-        name: global.mockDeviceIDs[0] // thermostat-living-room
-      };
+  test.each(['createUser', 'linkUserToDataSource', 'userConfigRequest', 'userConfigEdit', 'anything'])(
+    '%s → UNKNOWN_REQUEST, forward: false',
+    async (request) => {
+      const res = await handlePost(CLIENT, post(request, { password: 'secret' }));
+      expect(res).toEqual({ ok: false, forward: false });
+      expect(sent()).toContainEqual(expect.objectContaining({ request: 'unknownRequest' }));
+    }
+  );
+});
 
-      await handleGet(mockClientId, data);
-
-      expect(readFileSafely).toHaveBeenCalledWith(global.mockDeviceIDs[0]);
-    });
-
-    test('должен использовать глобальные mock данные для auth', async () => {
-      const data = {
-        request: 'login',
-        name: 'test-device',
-        payload: global.testRequests.validLogin
-      };
-
-      await handleAuth(mockClientId, data);
-
-      expect(loginUser).toHaveBeenCalledWith(
-        global.testRequests.validLogin.username,
-        global.testRequests.validLogin.password
-      );
-    });
-
-    test('должен обрабатывать различные device IDs', async () => {
-      for (const deviceId of global.mockDeviceIDs.slice(0, 3)) {
-        const data = {
-          request: 'config',
-          name: deviceId
-        };
-
-        await handleGet(mockClientId, data);
-        expect(readFileSafely).toHaveBeenCalledWith(deviceId);
-      }
-    });
-  });
-
-  describe('Обработка ошибок', () => {
-    test('должен обрабатывать ошибки БД в handleGet', async () => {
-      DBManager.fetchUsers.mockRejectedValue(new Error('Database error'));
-
-      const data = {
-        request: 'fetchUsers',
-        name: 'test-device'
-      };
-
-      await handleGet(mockClientId, data);
-
-      expect(wsManager.sendToConnection).toHaveBeenCalledWith(
-        'VUE_connections',
-        mockClientId,
-        'error',
-        'fetchUsersError',
-        'test-device',
-        expect.objectContaining({
-          message: 'Database error'
-        })
-      );
-    });
-
-    test('должен обрабатывать ошибки чтения конфига', async () => {
-      readFileSafely.mockRejectedValue(new Error('File read error'));
-
-      const data = {
-        request: 'config',
-        name: 'test-device-123'
-      };
-
-      await handleGet(mockClientId, data);
-
-      expect(wsManager.sendToConnection).toHaveBeenCalledWith(
-        'VUE_connections',
-        mockClientId,
-        'error',
-        'configError',
-        'test-device-123',
-        expect.objectContaining({
-          message: 'File read error'
-        })
-      );
-    });
+describe('handleAuth', () => {
+  test('login передаёт IP соединения в loginUser', async () => {
+    wsManager.VUE_connections.set(CLIENT, { meta: { ip: '2001:db8::1' } });
+    const spy = jest.spyOn(auth, 'loginUser').mockResolvedValue({ error: 'x', code: 'BAD_CREDENTIALS' });
+    await handleAuth(CLIENT, { type: 'auth', request: 'login', payload: { username: 'u', password: 'p' } });
+    expect(spy).toHaveBeenCalledWith(CLIENT, 'u', 'p', '2001:db8::1');
+    spy.mockRestore();
   });
 });

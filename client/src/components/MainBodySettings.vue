@@ -23,7 +23,6 @@
       <div class="mainBodySettings-header">
         <button class="mainBodySettings-header-button" @click="closeMainBodySettings">
           <svg class="icon-settings close" viewBox="0 0 88 88" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle class="hover-bg" cx="44" cy="44" r="42" fill="#CC0000" opacity="0"/>
             <circle cx="44" cy="44" r="42" fill="#FF4747"/>
             <circle cx="44" cy="44" r="42" stroke="#FF4747" stroke-width="4"/>
             <line x1="28" y1="28" x2="60" y2="60" stroke="#E0DFE7" stroke-width="8" stroke-linecap="round"/>
@@ -77,7 +76,6 @@
             v-for="(statistic, index) in statistics"
             :key="statistic.id || `statistic-${index}`"
             :statisticData="statistic"
-            :statisticUnit="unit"
             :activeSelection="activeSelection"
             class="schedule-item"
             @getDataStatisticItem="checkDataStatisticItem"
@@ -159,7 +157,8 @@ export default {
   },
 
   computed: {
-    ...mapGetters(['getSetpointsManager', 'dID']),
+    ...mapGetters(['getSetpointsManager', 'dID', 'showSetpoint']),
+    ...mapGetters('config', ['getConfigList']),
     ...mapGetters('sortParams', ['getUnit']),
 
     settingsData() {
@@ -182,10 +181,10 @@ export default {
     },
 
     // Срез хранилища только для активного типа и текущего dID.
-    // Раньше следили за ВСЕМ $store.state.config (deep) — это перезапускало
+    // Следим только за своим срезом: deep-watch всего config перезапускал
     // загрузку при каждом обновлении датчика, пришедшем по WebSocket.
     storeSlice() {
-      return this.$store.state.config?.[this.title]?.[this.dID];
+      return this.getConfigList(this.title, this.dID);
     },
   },
 
@@ -201,7 +200,7 @@ export default {
     },
     payloadRoom() { this.loadList(this.title); },
     payloadParam() { this.loadList(this.title); },
-    '$store.state.showSetpoint'(newVal) {
+    showSetpoint(newVal) {
       if (newVal === false) this.activeSelection = null;
     },
     setting_Type(newVal) {

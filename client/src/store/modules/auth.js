@@ -304,7 +304,12 @@ export default {
         if (router.currentRoute.value.name !== 'Login') {
           router.push('/login');
         }
-      } else if (code === 'FORBIDDEN') {
+      } else if (code === 'MUST_CHANGE_PASSWORD') {
+        const { default: router } = await import('@/router/routes.js');
+        if (router.currentRoute.value.name !== 'ChangePassword') {
+          router.push('/change-password');
+        }
+      } else if (code === 'FORBIDDEN' || code === 'FORBIDDEN_DID') {
         dispatch('popup/show', {
           message: payload?.message || 'Недостаточно прав для этой операции',
           type: 'error',
@@ -317,6 +322,5 @@ export default {
   getters: {
     isAuthenticated: (state) => !!state.token,
     mustChangePassword: (state) => state.mustChangePassword,
-    tokenExpiresAt: (state) => state.expiresAt,
   },
 };

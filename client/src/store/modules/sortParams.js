@@ -109,56 +109,20 @@ export default {
   namespaced: true,
 
   state: () => ({
-    sortType: 'rooms',
-    roomId: 0,
     roomTitle: '',
     paramTitle: '',
-    deviceTitle: '',
-    setpointTitle: '',
-    forceUpdate: 0,
-    limHigh: null,
-    limLow: null,
-    limStep: null,
   }),
 
   getters: {
-    getDeviceKey: (state, getters, rootState, rootGetters) => rootGetters['deviceKey'],
-    getRoomKey: (state, getters, rootState, rootGetters) => rootGetters['roomKey'],
-    getParamKey: (state, getters, rootState, rootGetters) => rootGetters['paramKey'],
-    getSetpointKey: (state, getters, rootState, rootGetters) => rootGetters['setpointKey'],
-
-    currentSortType: (state) => state.sortType,
-    getDeviceTitle: (state) => state.deviceTitle,
-    getRoomId: (state) => state.roomId,
     getRoomTitle: (state) => state.roomTitle,
     getParamTitle: (state) => state.paramTitle,
-    getSetpointTitle: (state) => state.setpointTitle,
     getSensorTitle: () => (key) => getSensorTitle(key),
     getUnit: () => (key) => getUnit(key),
   },
 
   mutations: {
-    SET_SORT_TYPE(state, type) {
-      if (KEY_TYPES.includes(type)) {
-        state.sortType = type;
-        state.forceUpdate = Date.now();
-      }
-    },
-    SET_ROOM_ID(state, id) {
-      state.roomId = Number(id) || 0;
-      state.forceUpdate = Date.now();
-    },
-    SET_DEVICE_TITLE(state, title) { state.deviceTitle = title || ''; },
-    SET_SETPOINT_TITLE(state, title) { state.setpointTitle = title || ''; },
     SET_ROOM_TITLE(state, title) { state.roomTitle = title || 'Главная комната'; },
     SET_PARAM_TITLE(state, title) { state.paramTitle = title || 'Температура'; },
-    UPDATE_LIMITS(state, limits) {
-      // !== undefined (а не truthy): 0 — валидный лимит
-      if (limits.limHigh !== undefined) state.limHigh = limits.limHigh;
-      if (limits.limLow !== undefined) state.limLow = limits.limLow;
-      if (limits.limStep !== undefined) state.limStep = limits.limStep;
-    },
-    SET_FORCE_UPDATE(state, timestamp) { state.forceUpdate = timestamp; },
   },
 
   actions: {
@@ -224,16 +188,10 @@ export default {
       }
       const config = rootGetters['config/getConfig'](rootGetters['dID']);
       const room = config?.[newRoomKey] || {};
-      commit('SET_ROOM_ID', room.id || 0);
       commit('SET_ROOM_TITLE', room.title || 'не определен');
     },
 
-    setSortType({ commit, state }, type) {
-      if (state.sortType === type) return;
-      commit('SET_SORT_TYPE', type);
-    },
-
-    setLimits({ rootGetters, dispatch, commit }, { param, valueType }) {
+    setLimits({ rootGetters, dispatch }, { param, valueType }) {
       let limits = SPECIAL_LIMITS[param];
 
       if (!limits) {
@@ -254,7 +212,6 @@ export default {
 
       const payload = { limHigh: limits.high, limLow: limits.low, limStep: limits.step };
       dispatch('updateLimitsData', payload, { root: true });
-      commit('UPDATE_LIMITS', payload);
       logger.dev('[sortParams] setLimits -', param, valueType, payload);
     },
 

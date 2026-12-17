@@ -8,9 +8,8 @@
 // Modbus <-> мост <-> то, что должно уйти в пользовательское приложение,
 // а не внутренняя кухня очереди сообщений и доставки по WebSocket.
 //
-// Очистка истории вызовов jest.fn() между тестами выполняется глобальным
-// beforeEach(() => jest.clearAllMocks()) из tests/setup.js - отдельно её
-// здесь не дублируем.
+// Очистка истории вызовов jest.fn() между тестами выполняется глобально
+// (clearMocks: true в jest.config.js).
 
 'use strict';
 
@@ -22,6 +21,8 @@ jest.mock('../../classes/wsManager.js', () => ({
 }));
 
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const modbusManager = require('../../classes/modBusTCPManager');
 const modbusBridge = require('../../services/modbusTCPBridge.js');
 const { addMessageToQueue } = require('../../services/messageStore.js');
@@ -36,6 +37,7 @@ describe('Modbus TCP -> modbusTCPBridge -> VUE (сквозной сценари�
   let slave;
   let port;
   let broadcast;
+  let mapFile;
 
   beforeAll(async () => {
     slave = new ModbusSlaveMock();
@@ -62,10 +64,11 @@ describe('Modbus TCP -> modbusTCPBridge -> VUE (сквозной сценари�
         }
       ]
     };
-    fs.readFileSync.mockReturnValue(JSON.stringify(map));
+    mapFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'igumen-map-')), 'modbusMap.json');
+    fs.writeFileSync(mapFile, JSON.stringify(map));
 
     broadcast = jest.fn();
-    modbusBridge.init({ broadcast, mapFile: '/any/path/modbusMap.json' });
+    modbusBridge.init({ broadcast, mapFile });
 
     // дожидаемся, пока оба тега пройдут первый опрос (первое чтение всегда
     // публикуется, независимо от deadband) - это признак того, что конвейер жив
@@ -76,6 +79,7 @@ describe('Modbus TCP -> modbusTCPBridge -> VUE (сквозной сценари�
     modbusBridge.stop();
     modbusManager.cleanup();
     await slave.stop();
+    fs.rmSync(path.dirname(mapFile), { recursive: true, force: true });
   });
 
   test('значение с устройства доходит до VUE как post-сообщение с декодированным значением', async () => {
@@ -98,7 +102,7 @@ describe('Modbus TCP -> modbusTCPBridge -> VUE (сквозной сценари�
         room: 'room1',
         item_name: 'dTemp1',
         item_value: 21.5,
-        item_type: 'dTemp'
+        item_type: 'num' // dTemp приводится к VUE-типу (toVueType)
       }
     });
 

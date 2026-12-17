@@ -54,15 +54,6 @@ function detectAutoMobile() {
   return coarse.matches || (uaMobile && !(fine && fine.matches));
 }
 
-function detectDeviceType() {
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  if (!detectAutoMobile()) return 'desktop';
-  const isTablet = /Tablet|iPad/i.test(ua)
-    || (window.innerWidth >= 1024 && window.innerHeight >= 900)
-    || Math.min(window.innerWidth, window.innerHeight) >= 600;
-  return isTablet ? 'tablet' : 'phone';
-}
-
 let deviceWatchStarted = false;
 
 // Ожидающие загрузки конфигурации: dID → { promise, resolve, reject, timer }
@@ -108,7 +99,6 @@ export default {
     error: null,
     deviceMode: readDeviceMode(),         // выбор пользователя: 'auto' | 'mobile' | 'desktop'
     autoMobile: detectAutoMobile(),       // результат автоопределения
-    deviceType: detectDeviceType(),       // 'desktop' | 'tablet' | 'phone'
     typeSettingsKey: normalizeSettingsType(readStorage('typeSettingsKey')),
   }),
 
@@ -210,7 +200,6 @@ export default {
       } catch (e) { logger.warn('[config] localStorage:', e.message); }
     },
     SET_AUTO_MOBILE(state, value) { state.autoMobile = !!value; },
-    SET_DEVICE_TYPE(state, deviceType) { state.deviceType = deviceType; },
     SET_TYPE_SETTINGS_ITEM(state, type) {
       const normalized = normalizeSettingsType(type);
       writeStorage('typeSettingsKey', normalized);
@@ -247,7 +236,6 @@ export default {
 
       const refresh = () => {
         commit('SET_AUTO_MOBILE', detectAutoMobile());
-        commit('SET_DEVICE_TYPE', detectDeviceType());
       };
       refresh();
 
@@ -534,23 +522,6 @@ export default {
       logger.info('[config] - updateSetpointServer - отправлено на сервер');
     },
 
-    // Отправка пользовательской конфигурации на сервер
-    async userConfigRequest({ dispatch, rootGetters }, { configData, isEdit }) {
-      const dID = rootGetters['dID'];
-      if (!dID) throw new Error('dID не определён');
-
-      const request = isEdit ? 'userConfigEdit' : 'userConfigRequest';
-      // Не логируем configData: внутри лежит пароль
-      logger.info('[config] - userConfigRequest - отправка:', request, 'dID:', dID);
-
-      await dispatch('websocket/send', {
-        type: 'post',
-        request,
-        name: dID,
-        payload: configData,
-      }, { root: true });
-    },
-
     checkLimitBeforeAdd({ rootState, rootGetters }, configType) {
       const denied = { allowed: false, limit: 0, current: 0 };
       if (!SETTINGS_TYPES.includes(configType)) return denied;
@@ -592,7 +563,5 @@ export default {
     deviceMode: (state) => state.deviceMode,
     // Итоговый режим: явный выбор пользователя важнее автоопределения
     isMobile: (state) => (state.deviceMode === 'auto' ? state.autoMobile : state.deviceMode === 'mobile'),
-    getMobile: (state, getters) => getters.isMobile,
-    getDeviceType: (state) => state.deviceType,
   },
 };

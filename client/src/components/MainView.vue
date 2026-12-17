@@ -398,8 +398,6 @@ export default {
         : eventData;
 
       this.sendChangedData(sendData, oldValue);
-
-      this.$store.commit('sortParams/SET_FORCE_UPDATE', Date.now());
     },
 
     // ── Отложенная отправка на сервер ───────────────────────────────

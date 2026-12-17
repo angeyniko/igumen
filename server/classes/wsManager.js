@@ -8,6 +8,14 @@
 'use strict';
 
 const WebSocket = require('ws');
+const crypto = require('crypto');
+const logger = require('../services/logger.js');
+
+// IPv4-mapped IPv6 (::ffff:1.2.3.4) → 1.2.3.4; чистый IPv6 остаётся как есть.
+function normalizeIp(address) {
+  if (!address) return 'unknown';
+  return String(address).replace(/^::ffff:/, '');
+}
 
 class WsManager {
   constructor() {
@@ -21,16 +29,16 @@ class WsManager {
 
   // ── Регистрация ────────────────────────────────────────────────────
   registerConnection(ws, connectionType, dID = null, key = null) {
-    console.log('[wsManager] - registerConnection - Начинаем регистрацию подключения');
+    logger.logDevMessage('[wsManager] - registerConnection - Начинаем регистрацию подключения');
 
-    const remoteAddress = ws._socket?.remoteAddress || 'unknown';
+    const ip = normalizeIp(ws._socket?.remoteAddress);
     const remotePort = ws._socket?.remotePort || 'unknown';
-    const fullAddress = `${(remoteAddress || '').replace(/^::ffff:/, '')}:${remotePort}`;
+    const fullAddress = ip.includes(':') ? `[${ip}]:${remotePort}` : `${ip}:${remotePort}`;
 
     // Проверяем, нет ли уже активного соединения с тем же адресом и dID
     const existingConnection = this.findExistingConnection(dID, connectionType, fullAddress);
     if (existingConnection) {
-      console.log(
+      logger.logDevMessage(
         `[WsManager] - 🔄 registerConnection - Соединение: ` +
         `${existingConnection.clientId} - ${existingConnection.connection.connectionType} ` +
         `- (${fullAddress}) уже зарегистрировано`
@@ -38,7 +46,7 @@ class WsManager {
       return existingConnection.clientId;
     }
 
-    const clientId = Math.random().toString(16);
+    const clientId = crypto.randomUUID();
 
     const connection = {
       ws,
@@ -49,6 +57,7 @@ class WsManager {
         clientId,
         registeredAt: Date.now(),
         remoteAddress: fullAddress,
+        ip,
         lastActivity: Date.now(),
         isAlive: true,
       },
@@ -57,18 +66,14 @@ class WsManager {
     if (connectionType === 'dashboard') {
       this.VUE_connections.set(clientId, connection);
       this.setupConnectionHandlers('VUE_connections', clientId, ws);
-      const allClients = this.getAllActiveConnections('VUE_connections');
-      console.log(` !!!!!!!!!!!!!!!! - [wsManager] - registerConnection - Все соединения:`, allClients);
     } else if (connectionType === 'nodeRED') {
       this.nRED_connections.set(clientId, connection);
       this.setupConnectionHandlers('nRED_connections', clientId, ws);
-      const allClients = this.getAllActiveConnections('nRED_connections');
-      console.log(` !!!!!!!!!!!!!!!! - [wsManager] - registerConnection - Все соединения:`, allClients);
     } else {
       return 'Invalid connectionType';
     }
 
-    console.log(
+    logger.logDevMessage(
       `[WsManager] - ✅ ${connectionType} Соединение зарегистрировано: ` +
       `${clientId} (${key || 'no-key'}) - ${fullAddress}`
     );
@@ -96,29 +101,6 @@ class WsManager {
     return null;
   }
 
-  // collectionsName — ИМЯ коллекции: 'VUE_connections' | 'nRED_connections'
-  closeDuplicateConnections(collectionsName, dID, connectionType, remoteAddress) {
-    const map = this[collectionsName];
-    if (!(map instanceof Map)) {
-      console.log(`[WsManager] - ❌ closeDuplicateConnections: unknown collection ${collectionsName}`);
-      return 0;
-    }
-
-    let closedCount = 0;
-    for (const [existingClientId, connection] of map) {
-      if (
-        connection.dID === dID &&
-        connection.connectionType === connectionType &&
-        connection.meta.remoteAddress === remoteAddress
-      ) {
-        console.log(`[WsManager] - Closing duplicate connection: ${existingClientId} (${remoteAddress})`);
-        this.removeConnection(collectionsName, existingClientId);
-        closedCount++;
-      }
-    }
-    return closedCount;
-  }
-
   // ── Обновление ─────────────────────────────────────────────────────
   // dID обновляем ТОЛЬКО если он передан явно. Иначе pong-heartbeat,
   // который не знает dID, затирал бы его в null и broadcast перестал
@@ -126,7 +108,7 @@ class WsManager {
   updateConnection(connections, clientId, timestamp, dID = null) {
     const connection = this[connections].get(clientId);
     if (!connection) {
-      console.log(`[WsManager] - ⚠️ Connection not found for update: ${clientId}`);
+      logger.logDevMessage(`[WsManager] - ⚠️ Connection not found for update: ${clientId}`);
       return;
     }
     if (dID) {
@@ -135,7 +117,7 @@ class WsManager {
     }
     connection.meta.lastActivity = timestamp;
     connection.meta.isAlive = true;
-    console.log(`[WsManager] - 📡 Connection updated: ${clientId} (${connection.dID})`);
+    logger.logDevMessage(`[WsManager] - 📡 Connection updated: ${clientId} (${connection.dID})`);
   }
 
   // ── Проверка живости ──────────────────────────────────────────────
@@ -164,7 +146,7 @@ class WsManager {
 
     const map = this[connections];
     if (!(map instanceof Map)) {
-      console.log(`[WsManager] - ❌ removeConnection: unknown collection ${connections}`);
+      logger.logDevMessage(`[WsManager] - ❌ removeConnection: unknown collection ${connections}`);
       return;
     }
 
@@ -190,19 +172,15 @@ class WsManager {
         }
         // CLOSING / CLOSED — событие close уже в пути, повторно не трогаем
       } catch (err) {
-        console.error(`[WsManager] - removeConnection - close failed for ${clientId}:`, err.message);
+        logger.logErrorMessage(`[WsManager] - removeConnection - close failed for ${clientId}:`, err.message);
         try { ws.terminate(); } catch {}
       }
     }
 
-    console.log(
+    logger.logDevMessage(
       `[WsManager] - 🗑 Connection removed: ${clientId} ` +
       `(${connectionType}, ${key || 'no-key'})${force ? ' [force]' : ''}`
     );
-  }
-
-  hasConnection(connections, clientId) {
-    return this[connections].has(clientId) && this.isConnectionActive(connections, clientId);
   }
 
   // ── Получение соединения ──────────────────────────────────────────
@@ -210,26 +188,16 @@ class WsManager {
     const connection = this[connections].get(clientId);
 
     if (!connection) {
-      console.log(`[WsManager] - getConnection - ❌ Соединение ${clientId} не найдено`);
+      logger.logDevMessage(`[WsManager] - getConnection - ❌ Соединение ${clientId} не найдено`);
       return null;
     }
 
     if (!this.isConnectionActive(connections, clientId)) {
-      console.log(`[WsManager] - getConnection - ⚠️ Соединение ${clientId} неактивно`);
+      logger.logDevMessage(`[WsManager] - getConnection - ⚠️ Соединение ${clientId} неактивно`);
       return null;
     }
 
-    const { ws, meta, connectionType, dID } = connection;
-
-    console.log(`[WsManager] - getConnection - 📋 Информация о клиенте:`);
-    console.log(`  ID клиента: ${meta.clientId}`);
-    console.log(`  Тип подключения: ${connectionType}`);
-    console.log(`  dID: ${dID || 'не задан'}`);
-    console.log(`  Адрес: ${meta.remoteAddress}`);
-    console.log(`  Статус WebSocket: ${ws.readyState === WebSocket.OPEN ? 'OPEN' : 'NOT_OPEN'}`);
-    console.log(`  Время последней активности: ${new Date(meta.lastActivity).toISOString()}`);
-
-    return ws;
+    return connection.ws;
   }
 
   getUserConnections(connections, dID, key = null) {
@@ -251,7 +219,7 @@ class WsManager {
   getAllActiveConnections(connections) {
     const map = this[connections];
     if (!(map instanceof Map)) {
-      console.error(`[WsManager] - ❌ ${connections} is not a Map`);
+      logger.logErrorMessage(`[WsManager] - ❌ ${connections} is not a Map`);
       return [];
     }
 
@@ -272,7 +240,7 @@ class WsManager {
 
   // ── Отправка ──────────────────────────────────────────────────────
   sendToConnection(connections, clientId, type, request, name, message) {
-    console.log('[WsManager] - sendToConnection - 📨 Отправляем сообщение - request:', request);
+    logger.logDevMessage(`[WsManager] - sendToConnection - 📨 Отправляем сообщение: ${type}/${request} → ${clientId}`);
 
     const ws = this.getConnection(connections, clientId);
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
@@ -288,31 +256,17 @@ class WsManager {
       const messageString = typeof response === 'string' ? response : JSON.stringify(response);
       ws.send(messageString);
 
-      console.log(
+      logger.logDevMessage(
         '[WsManager] - sendToConnection - Отправлено сообщение',
         response.type, response.request, response.name
       );
       return true;
     } catch (error) {
-      console.error(`[WsManager] - sendToConnection - Error sending to ${clientId}:`, error);
+      logger.logErrorMessage(`[WsManager] - sendToConnection - Error sending to ${clientId}:`, error);
       // Сокет, скорее всего, уже невалиден — прибиваем принудительно
       this.removeConnection(connections, clientId, { force: true });
       return false;
     }
-  }
-
-  sendToUser(connections, dID, message, key = null) {
-    const userConnections = this.getUserConnections(connections, dID, key);
-    let sentCount = 0;
-
-    userConnections.forEach(({ clientId }) => {
-      // message здесь — уже готовая структура {type, request, name, payload}
-      if (this.sendToConnection(connections, clientId, message.type, message.request, message.name, message.payload)) {
-        sentCount++;
-      }
-    });
-
-    return sentCount;
   }
 
   // ── Обработчики соединения ────────────────────────────────────────
@@ -342,7 +296,7 @@ class WsManager {
     if (existing) clearInterval(existing);
 
     if (!this[connections] || !(this[connections] instanceof Map)) {
-      console.log(`[WsManager] - ❌ Invalid collection for heartbeat: ${connections}`);
+      logger.logDevMessage(`[WsManager] - ❌ Invalid collection for heartbeat: ${connections}`);
       return;
     }
 
@@ -358,7 +312,7 @@ class WsManager {
         }
 
         if (now - meta.lastActivity > timeout) {
-          console.warn(`[WsManager] - 💀 Heartbeat timeout for ${clientId}`);
+          logger.logWarnMessage(`[WsManager] - 💀 Heartbeat timeout for ${clientId}`);
           this.removeConnection(connections, clientId, { force: true });
           continue;
         }
@@ -372,18 +326,19 @@ class WsManager {
         try {
           ws.ping(null, false, (err) => {
             if (err) {
-              console.error(`[WsManager] - Ping error for ${clientId}:`, err.message);
+              logger.logErrorMessage(`[WsManager] - Ping error for ${clientId}:`, err.message);
               this.removeConnection(connections, clientId, { force: true });
             }
           });
         } catch (error) {
-          console.error(`[WsManager] - Ping failed for ${clientId}:`, error.message);
+          logger.logErrorMessage(`[WsManager] - Ping failed for ${clientId}:`, error.message);
           this.removeConnection(connections, clientId, { force: true });
         }
       }
     }, interval).unref();
 
     this.heartbeatIntervals.set(connections, id);
+    logger.logDevMessage(`[WsManager] - Heartbeat started: interval=${interval}ms, timeout=${timeout}ms (${connections})`);
   }
 
   stopHeartbeat(connections) {
@@ -397,6 +352,7 @@ class WsManager {
       for (const id of this.heartbeatIntervals.values()) clearInterval(id);
       this.heartbeatIntervals.clear();
     }
+    logger.logDevMessage(`[WsManager] - Heartbeat stopped (${connections || 'all'})`);
   }
 
   // ── Статистика / очистка ──────────────────────────────────────────
@@ -410,8 +366,8 @@ class WsManager {
     this.stopHeartbeat(connections);
 
     if (!this[connections] || !(this[connections] instanceof Map)) {
-      console.log(`[WsManager] - ❌ Invalid collection for cleanup: ${connections}`);
-      return;
+      logger.logDevMessage(`[WsManager] - ❌ Invalid collection for cleanup: ${connections}`);
+      return false;
     }
 
     for (const clientId of [...this[connections].keys()]) {
@@ -423,7 +379,8 @@ class WsManager {
     }
 
     this[connections].clear();
-    console.log('[WsManager] - All connections cleaned up');
+    logger.logDevMessage('[WsManager] - All connections cleaned up');
+    return true;
   }
 }
 

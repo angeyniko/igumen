@@ -18,7 +18,6 @@
       </div>
       <button class="mainBodySettings-header-button" @click="deleteNotificationItem">
       <svg class="icon-settings close" viewBox="0 0 66 66" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <circle class="hover-bg" cx="33" cy="33" r="31" fill="#CC0000" opacity="0"/>
         <circle cx="33" cy="33" r="31" fill="#FF4747"/>
         <circle cx="33" cy="33" r="31" stroke="#FF4747" stroke-width="3"/>
         <line x1="21" y1="21" x2="45" y2="45" stroke="#E0DFE7" stroke-width="6" stroke-linecap="round"/>
@@ -136,7 +135,7 @@
 
 <script>
 import logger from '../store/modules/logger.js';
-import { mapGetters, mapActions } from 'vuex';
+import { mapActions } from 'vuex';
 import { formatDate, formatTimeWithHighlight } from '@/utils/timeUtils';
 import { extractTimePart, getTimeLimits } from '@/utils/timeFieldEditor';
 
@@ -183,12 +182,6 @@ export default {
   emits: ['delete-notification', 'getDataNotificationItem', 'field-selected'],
 
   computed: {
-    ...mapGetters(['level']),
-
-    userLevel() {
-      return this.level || 0;
-    },
-
     unit() {
       return this.notificationUnit || '';
     },

@@ -1,6 +1,6 @@
 {
   "name": "vue-app",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "packageManager": "pnpm@12.16.1",
   "scripts": {
@@ -14,13 +14,9 @@
     "test": "jest"
   },
   "dependencies": {
-    "@vueuse/core": "^13.0.0",
     "core-js": "^3.51.0",
-    "socket.io-client": "^4.7.5",
     "vue": "^3.5.13",
     "vue-router": "^4.5.0",
-    "vue-touch": "^2.0.0-beta.4",
-    "vuejs3-logger": "^1.0.0",
     "vuex": "^4.0.2"
   },
   "devDependencies": {
@@ -52,7 +48,17 @@
     "parserOptions": {
       "parser": "@babel/eslint-parser"
     },
-    "rules": {}
+    "rules": {},
+    "overrides": [
+      {
+        "files": [
+          "src/tests/**/*.js"
+        ],
+        "env": {
+          "jest": true
+        }
+      }
+    ]
   },
   "browserslist": [
     "> 1%",

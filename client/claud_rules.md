@@ -3,9 +3,10 @@
 > Документ описывает **текущую** архитектуру проекта и обязательные правила изменений.
 > **Цель**: улучшение, оптимизация и новый функционал — без нарушения существующей архитектуры.
 >
-> Ревизия: 22.10.2026. Сверено с кодом: `main.js`, `App.vue`, `ConFiguration.vue`, `router/routes.js`,
+> Ревизия: 16.12.2026. Сверено с кодом: `main.js`, `App.vue`, `router/routes.js`,
 > все модули `store/`, `utils/`, компоненты `components/*` (список в п. 2.2), `assets/mainStyle.css`.
-> Раздел **16** — расхождения и вопросы, требующие вашего решения.
+> Правила серверной части — `server/rules.md`.
+> Раздел **16** — расхождения и вопросы, требующие решения (сейчас открытых нет).
 
 ---
 
@@ -17,7 +18,7 @@
 | Сборка | Vue CLI (переменные окружения `VUE_APP_*`, алиас `@` = `src`) |
 | State management | Vuex 4 (namespaced modules) |
 | Router | Vue Router 4 (`createWebHistory('/app/')`) |
-| Backend | Node.js + Express.js |
+| Backend | Node.js + `ws` (только WebSocket, HTTP-маршрутов нет) — см. `server/rules.md` |
 | Real-time | WebSocket (нативный API), JWT-авторизация поверх WS |
 | Стили | Один глобальный файл `src/assets/mainStyle.css` (п. 15) |
 | Стиль компонентов | Options API — **не переводить на Composition API** |
@@ -30,7 +31,6 @@
 | `VUE_APP_PORT` | Порт WebSocket-сервера | — (обязательна) |
 | `VUE_APP_WS_PROTOCOL` | `ws` / `wss` | `wss` на https-странице, иначе `ws` |
 | `VUE_APP_LOG_LEVEL` | `dev` \| `info` \| `warn` \| `error` \| `silent` (`prod` = `warn`) | `info` |
-| `VUE_APP_FEATURE_CONFIGURATION` | `'false'` отключает маршрут `/configuration` | включён |
 | `VUE_APP_LIM_SCHEDULE_ITEM` | Лимит расписаний на пару комната+параметр | `8` |
 | `VUE_APP_LIM_NOTIFICATION_ITEM` | Лимит уведомлений | `6` |
 | `VUE_APP_LIM_STATISTIC_ITEM` | Лимит аналитики | `1` |
@@ -45,7 +45,6 @@
 src/
   main.js                   ← Точка входа: store → восстановление сессии → router → mount
   App.vue                   ← Корневой компонент: popup, dropdown, инициализация после входа
-  ConFiguration.vue         ← Мастер создания/редактирования конфигурации (feature-флаг)
   assets/
     mainStyle.css           ← ЕДИНСТВЕННЫЙ файл стилей (п. 15)
   router/
@@ -62,7 +61,7 @@ src/
       settingsConfig.js     ← Операции с расписаниями/уведомлениями/аналитикой (namespaced: settingsConfig/)
       popup.js              ← Всплывающие сообщения + таймер автозакрытия (namespaced: popup/)
       dropdown.js           ← Выпадающее меню (namespaced: dropdown/)
-      log.js                ← Журнал ошибок (namespaced: log/)
+      log.js                ← Отправка ошибок клиента на сервер (namespaced: log/)
       logger.js             ← Утилита логирования (НЕ Vuex-модуль, просто экспорт)
   utils/
     timeUtils.js            ← Время: МСК-строки, минуты↔«HH:MM», форматирование
@@ -71,6 +70,7 @@ src/
     jwt.js                  ← Декодирование JWT (только exp; подпись проверяет сервер)
     sensorIcons.js          ← Ключ конфигурации → имя иконки спрайта (resolveSensorIcon)
     mainTabs.js             ← Вкладки главного экрана: ключ, подпись, секции конфига (единый источник для MainView и MainBody)
+    savePeriod.js           ← Периоды сохранения аналитики (SAVE_PERIODS, formatPeriodLabel; месяц = 43200 мин)
     tone.js                 ← getTone(уставка, факт) → 'is-warm' | 'is-cool' | '' (общий для плашки и экрана уставки)
   tests/
     unit/                   ← Jest (см. п. 14)
@@ -95,15 +95,13 @@ src/components/
   PopupMenu.vue             ← Всплывающее сообщение (состояние — в store/popup)
   AppLogin.vue              ← Вход
   AppProfile.vue            ← Профиль, выход
-  ChangePassword.vue        ← Смена пароля (в т.ч. принудительная)
+  AppChangePassword.vue     ← Смена пароля (в т.ч. принудительная, п. 6.4)
   AccessDenied.vue          ← 403
 ```
 
-**Не подтверждено при ревизии** (файлов не было): `MainFooter.vue` (импортируется из `ConFiguration.vue`),
-`AppPlace.vue`, `MainHeader.vue`, `UserConfig.vue`, `InputDialog.vue`, `IntroduceHome`, `SmartHome`, `ManufactAutomatation`.
-В актуальных маршрутах (п. 6.1) ни один из них не используется. Если файлы существуют — удалить или вернуть маршруты.
-
-**Кандидаты на удаление** (нигде не импортируются): `transformConfigs.js` (класс `CheckConfigs`), `myhome_config.js`.
+Мастера конфигурации (`ConFiguration.vue`, `MainFooter.vue`) в проекте нет. Удалены как неиспользуемые:
+`MainSetpoint.vue`, `utils/transformConfigs.js`, `myhome_config.js`, неиспользуемые картинки в `src/assets` и `public/img`.
+Неиспользуемый код (файлы, экспорты, getters/actions, props, CSS-классы) **удалять**, а не оставлять «на будущее».
 
 ---
 
@@ -126,7 +124,7 @@ export default {
 // ❌ ЗАПРЕЩЕНО — не использовать Composition API / <script setup>
 ```
 
-Известное отступление: `AppProfile.vue` написан на Composition API (`setup`, `useStore`) — см. п. 16.
+Исключений нет: `AppProfile.vue` тоже на Options API.
 
 ### 3.2 Логирование — только через logger.js
 
@@ -172,14 +170,14 @@ logger.error('[config] - requestConfig - Ошибка запроса:', error);
 
 - **Все модули** объявлены с `namespaced: true`: `auth`, `websocket`, `config`, `sortParams`, `settingsConfig`, `popup`, `dropdown`, `log`
 - Обращение: `'auth/login'`, `'websocket/send'`, `'config/initialize'`, `'sortParams/updateSortKey'`, `'settingsConfig/...'`, `'popup/show'`, `'dropdown/show'`, `'log/addError'`
-- Root-мутации: `INIT_SETPOINTS_MANAGER`, `RESET_SESSION_DATA`, `UPDATE_SETTINGS_DATA`, `RESET_SETTINGS_DATA`, `SET_SETTINGS_DATA`, `UPDATE_PAYLOAD_DATA`, `UPDATE_LIMITS_DATA`, `SHOW_SETPOINT`
-- Root-actions: `initializeStore`, `initializeSetpointsManager`, `updateSettingsData`, `updatePayloadData`, `updateLimitsData`, `resetSettingsData`, `setShowSetpoint`, `hideSetpoint`
+- Root-мутации: `INIT_SETPOINTS_MANAGER`, `RESET_SESSION_DATA`, `UPDATE_SETTINGS_DATA`, `UPDATE_PAYLOAD_DATA`, `UPDATE_LIMITS_DATA`, `SHOW_SETPOINT`
+- Root-actions: `initializeStore`, `initializeSetpointsManager`, `updateSettingsData`, `updatePayloadData`, `updateLimitsData`
 - Мутаций `SET_ROOM_KEY` / `SET_PARAM_KEY` / `SET_DEVICE_KEY` / `SET_SETPOINT_KEY` **нет**: ключи выбора живут в `settingsData.payload` и пишутся через `updatePayloadData` (п. 4.4)
 
 ### 4.2 Root getters (index.js)
 
 ```js
-isAuthenticated, authStatus, user, level, dID,
+isAuthenticated, user, level, dID,
 key, roomKey, paramKey, deviceKey, setpointKey,   // из settingsData.payload
 showSetpoint,                                      // показана ли панель уставки
 typeSettingsKey,      // из config/: 'schedules' | 'notifications' | 'statistics'
@@ -190,11 +188,15 @@ settingsDataLimits    // limits из settingsData
 Геттер `idSettingsKey` **удалён** (ссылался на несуществующее поле).
 
 Геттеры модулей, которыми пользуются компоненты:
-`config/{getConfig, getConfigList, clearKeySync, isLoading, error, allRooms, allParams, allDevices, allSetpoints, isMobile, deviceMode, getMobile (= isMobile), getDeviceType}`,
-`sortParams/{getSensorTitle, getUnit, getRoomTitle, getParamTitle, ...}`,
-`auth/{isAuthenticated, mustChangePassword, tokenExpiresAt}`,
+`config/{getConfig, getConfigList, clearKeySync, isLoading, error, allRooms, allParams, allDevices, allSetpoints, isMobile, deviceMode}`,
+`sortParams/{getSensorTitle, getUnit, getRoomTitle, getParamTitle}`,
+`settingsConfig/{isLoading, error}`,
+`auth/{isAuthenticated, mustChangePassword}`,
 `websocket/isConnected` (реактивный флаг, **не** `socket.readyState`),
-`popup/{popupIsVisible, popupMessage, popupType, popupDuration}`, `dropdown/{isVisible, menuItems, anchorEl}`.
+`popup/{popupIsVisible, popupMessage, popupType}`, `dropdown/{isVisible, menuItems, anchorEl}`.
+
+Геттеры `getMobile`, `getDeviceType`, `tokenExpiresAt`, `authStatus`, `popupState`, `popupDuration`, `getErrors`,
+`getPermit*`, `currentSortType`, `get*Key`/`get*Title` в `sortParams` и т.п. **удалены** как неиспользуемые — не возвращать без потребителя.
 
 ### 4.3 Новый функционал в store
 
@@ -231,11 +233,11 @@ settingsDataLimits    // limits из settingsData
 }
 ```
 
-Взаимодействие — **только через store**: `updateSettingsData({field,value})`, `updatePayloadData(payload)`,
-`updateLimitsData(limits)`, `resetSettingsData()`, `initializeSetpointsManager()`.
+Класс содержит только конструктор (начальное состояние). Взаимодействие — **только через store**:
+`updateSettingsData({field,value})`, `updatePayloadData(payload)`, `updateLimitsData(limits)`, `initializeSetpointsManager()`.
 
-- **Создаётся в `App.vue`** (watch на `isAuthenticated`) → `initializeSetpointsManager`. Без этого вызова менеджер = `null`
-  и выбор/изменение уставок молча не работает.
+- **Создаётся в `App.vue`** (watch на `sessionReady` = `isAuthenticated && !mustChangePassword`) → `initializeSetpointsManager`.
+  Без этого вызова менеджер = `null` и выбор/изменение уставок молча не работает.
 - Пересоздаётся только если `dID` изменился; при выходе уничтожается (`RESET_SESSION_DATA`)
 - Поля payload, переживающие перезагрузку (пишутся в `localStorage` мутацией `UPDATE_PAYLOAD_DATA`):
   `room→roomKey`, `param→paramKey`, `device→deviceKey`, `setKey→setpointKey`, `clearKey→clearKey`
@@ -257,15 +259,22 @@ settingsDataLimits    // limits из settingsData
 | type | request (исходящие) | Назначение |
 |------|--------------------|-----------|
 | `get` | `config`, `schedules`, `notifications`, `statistics` | Запрос данных |
-| `post` | `setpoints` | Изменение уставки (`settingsData.request`) |
+| `post` | `setpoints`, `system` | Изменение уставки / системного значения (`settingsData.request`) |
 | `post` | `addschedules` / `addnotifications` / `addstatistics` | Добавление элемента (`add${configName}`) |
 | `post` | `delschedules` / `delnotifications` / `delstatistics` | Удаление; payload `{ room, param, Ids: [...] }` |
-| `post` | `userConfigRequest` / `userConfigEdit` | Создание/правка конфигурации (мастер) |
+| `post` | `updateschedules` / `updatenotifications` / `updatestatistics` | Изменение поля элемента |
 | `auth` | `login`, `resume`, `refresh`, `changePassword`, `logout` | Авторизация |
+| `error` | `error` | Ошибка клиента (`log/sendLogToServer`) |
+
+Сервер принимает **только** перечисленные post-запросы: на любой другой он отвечает `unknownRequest`
+(`code: 'UNKNOWN_REQUEST'`) и не пересылает его дальше. Новый post-запрос требует обработчика на сервере.
+Управления пользователями через WebSocket **нет** (`createUser`, `userConfigRequest`, `userConfigEdit`,
+`linkUserToDataSource` удалены): пользователей создаёт администратор скриптом `server/scripts/authAdmin.js`.
 
 Входящие auth-ответы: `loginSuccess` (и для `resume`), `loginError`, `resumeError`, `refreshSuccess`/`refreshError`,
 `changePasswordSuccess`/`changePasswordError`, `authError`.
-`accessError` с `payload.code`: `NO_SESSION` | `TIMEOUT` | `TOKEN_REVOKED` (→ разлогин) | `FORBIDDEN` (→ popup).
+`accessError` с `payload.code`: `NO_SESSION` | `TIMEOUT` | `TOKEN_REVOKED` (→ разлогин) | `FORBIDDEN` | `FORBIDDEN_DID` (→ popup) |
+`MUST_CHANGE_PASSWORD` (→ переход на `/change-password`, сессия сохраняется).
 Push датчиков: `type:'post', request:'sensors', payload:{ room, item_name, item_value }`.
 
 Коды клиентских ошибок (`error.code`): `TIMEOUT`, `NO_CONNECTION`, `SUPERSEDED` — это **сетевые** ошибки;
@@ -300,7 +309,6 @@ await this.$store.dispatch('config/updateSetpointServer');
 - Немедленная попытка при событиях `online` и `visibilitychange → visible`
 - После **повторного** подключения: `auth/resume` → `config/refreshConfig` (перезапрос config + schedules + notifications + statistics)
 - При обрыве все ожидающие auth-запросы отклоняются с `NO_CONNECTION` (не ждут 15 с)
-- Явное отключение: `websocket/disconnect` (`explicitDisconnect = true`, реконнект не планируется)
 - `auth/resume` при сетевой ошибке **не** разлогинивает пользователя — только при ответе сервера
 
 ---
@@ -314,9 +322,8 @@ await this.$store.dispatch('config/updateSetpointServer');
 | `/` | — | `MainView` (оболочка) | `requiresAuth`, `requiredLevel: 1` |
 | `/` (child `''`) | `Home` | `MainBody` | наследует |
 | `/settings/:settingsType` | `DashboardSettings` | `MainBodySettings` (`props: setting_Type`) | `requiresAuth`, `requiredLevel: 2` |
-| `/configuration` | `Configuration` | `ConFiguration` | `public: true`; только если `VUE_APP_FEATURE_CONFIGURATION !== 'false'` |
 | `/login` | `Login` | `AppLogin` | `public: true` |
-| `/change-password` | `ChangePassword` | `ChangePassword` | `requiresAuth` |
+| `/change-password` | `ChangePassword` | `AppChangePassword` | `requiresAuth`, `requiredLevel: 1` |
 | `/profile` | `AppProfile` | `AppProfile` | `requiresAuth`, `requiredLevel: 2` |
 | `/access-denied` | `AccessDenied` | `AccessDenied` | — |
 | `/:pathMatch(.*)*` | — | redirect → `/` | — |
@@ -331,14 +338,14 @@ await this.$store.dispatch('config/updateSetpointServer');
 | 0 | Не авторизован |
 | 1 | Просмотр главного экрана |
 | 2 | Настройки, профиль |
-| 3 | Зарезервирован (управление пользователями; маршрута сейчас нет) |
+| 3 | Администратор (управление пользователями — только `server/scripts/authAdmin.js`; маршрута нет) |
 
 Проверка `requiredLevel` на клиенте — только UX. **Права обязан проверять сервер** (`accessError/FORBIDDEN`).
 
 ### 6.3 Навигационный гард (navigationGuard)
 
 Порядок:
-1. `meta.public` → `next()`; исключение: `Login` при авторизованном и без `mustChangePassword` → `next('/')`
+1. `meta.public` → `next()`; исключение: `Login` при авторизованном → `next('/')` (при `mustChangePassword` шаг 4 затем уведёт на `/change-password`)
 2. Нет `requiresAuth` у matched → `next()`
 3. Не авторизован → `localStorage.redirectPath = to.fullPath` → `next('/login')`
 4. `mustChangePassword` и путь ≠ `/change-password` → `next('/change-password')`
@@ -352,6 +359,10 @@ await this.$store.dispatch('config/updateSetpointServer');
 
 - Токен и пользователь — `localStorage.authSession` (`{ token, user, dID, level, mustChangePassword }`). **Пароль не хранится.**
 - Авто-продление JWT: `auth/scheduleRefresh` (≈75 % срока жизни, не чаще раза в минуту)
+- **Временный пароль.** Новый пользователь и пользователь после сброса пароля администратором входят с `mustChangePassword: true`.
+  Пока пароль не сменён, сервер отвечает `MUST_CHANGE_PASSWORD` на всё, кроме auth-запросов; гард пускает только на
+  `/change-password`; `App.vue` не загружает конфигурацию (`sessionReady`). Новый пароль должен отличаться от текущего
+  (`SAME_PASSWORD`). После смены — `router.push('/')`
 - Выход / `accessError` / отклонённый `resume` → `auth/clearSession`: чистит `authSession`, `authData` (старый), `roomKey`, `paramKey`, `deviceKey`, `setpointKey`, `clearKey`,
   `RESET_SESSION_DATA`, `config/RESET`, закрывает dropdown
 
@@ -411,7 +422,6 @@ deviceMode          ← 'mobile' | 'desktop' — ТОЛЬКО явный выб�
 (mobile_navigation — устаревший ключ: удаляется при старте, не читается)
 redirectPath        ← путь для редиректа после логина
 {dID}_{configName}  ← резервный кэш списка настроек, напр. {dID}_schedules
-{configName}_config ← локальная копия конфигурации из мастера (ConFiguration)
 ```
 
 `authData` (старый ключ) — только удаляется. Значения `'schedule'` (без «s») и `'setpoints'` в `typeSettingsKey` **недопустимы**.
@@ -433,7 +443,7 @@ redirectPath        ← путь для редиректа после логин
 - `editValueMainSetpoint` ветвится по `request`: `setpoints` | `schedules` / `notifications` | `statistics`
 - `provide/inject`: `getMainSetpointEl` → `.setpoint-screen` (клики по экрану не снимают выделение поля на экране настроек)
 - `router-view :key="$route.fullPath"`; `active-tab` передаётся только главному экрану
-- **Отправка на сервер — debounce 300 мс** (`sendChangedData`); `flushPendingUpdate` — при закрытии экрана и размонтировании (см. п. 16)
+- **Отправка на сервер — debounce 300 мс** (`sendChangedData`; значение подтверждено, прежние 2500 мс неактуальны); `flushPendingUpdate` — при закрытии экрана и размонтировании
 - Шапка главного экрана: **одна активная вкладка** (`.top-nav--center`), клик/Enter/Space — следующая (`cycleTab`); выбор — `localStorage.mainViewTab`.
   Вкладки и подписи — только из `utils/mainTabs.js`. На остальных экранах — `<h2>{{ headerTitle }}</h2>` в `.header-center`
 - Меню шапки: `Профиль`, `Выйти`, разделитель, режим устройства `🔄 Авто` / `🖥️ Десктоп` / `📱 Мобильный` (галочка у выбранного; actions `profile`, `logout`, `deviceMode:auto|desktop|mobile`)
@@ -471,8 +481,8 @@ store actions → websocket/send
 2. `main.js` (только если есть токен, не дольше 6 с): `websocket/connect` → `auth/resume`
    (ошибка/таймаут не блокируют старт; сеть недоступна → сессия сохраняется, WS переподключается в фоне)
 3. `main.js`: `app.use(router)` → `app.mount('#app')`
-4. `App.vue` (watch `isAuthenticated`, `immediate`): `initializeSetpointsManager` → `config/initialize`
-   (срабатывает и при старте с восстановленной сессией, и при входе без перезагрузки)
+4. `App.vue` (watch `sessionReady` = `isAuthenticated && !mustChangePassword`, `immediate`): `initializeSetpointsManager` → `config/initialize`
+   (срабатывает при старте с восстановленной сессией, при входе без перезагрузки и после смены временного пароля)
 
 Авто-логина по сохранённому паролю **нет** (пароль не хранится). Раньше его выполнял `App.mounted`.
 
@@ -487,7 +497,7 @@ store actions → websocket/send
   | `devices` | комнаты `roomNN`, секция `system` | нет |
   | `general` | корневой объект `common`, секция `system` | нет |
 
-- `common` — служебный ключ: **не комната** (`config.js` исключает его из `allRooms`, иначе он мог стать выбранной комнатой)
+- `common` — служебный ключ: **не комната**. Формат подтверждён сервером: теги Modbus с `room: "common", request: "system"` (`server/modbusMap.json`) пишутся в `config.common.system` (`config.js` исключает его из `allRooms`, иначе он мог стать выбранной комнатой)
 - Заголовок группы: `room.group` → `room.title` → `roomKey`; карточка: `room._meta['секция|ключ'].title` → `getSensorTitle`
 - Идентификатор карточки: `roomKey|paramKey|setpointKey` (`itemId`); выбор и двойной клик сравниваются **по ключу**, не по ссылке
 - Карточки **без уставки** — только для чтения: одинарный клик ничего не выбирает и не пишет в payload (иначе в `payload.room` попадал бы `common`)
@@ -513,7 +523,7 @@ store actions → websocket/send
 - Лимиты `limHigh/limLow/limStep` приходят из `MainView`; `null` внутри экрана → безопасные значения (диапазон не схлопывается)
 - Шаг округляется до точности шага (`decimalsOf`, максимум 4 знака); выход за границу — **зажим**; на границе событие не шлётся
 - Круговой свайп: центр кольца считается **при каждом касании** (`updateCenter`). Нельзя считать его в watcher на `visible` — компонент создаётся уже видимым, watcher не сработает
-- Закрытие: кнопка ✕ и Escape; авто-скрытия по бездействию нет (таймер 8 с удалён вместе с `MainSetpoint.vue`)
+- Закрытие: кнопка ✕ и Escape; авто-скрытия по бездействию нет (прежняя панель `MainSetpoint.vue` с таймером 8 с удалена)
 - `.setpoint-screen` — `touch-action: none; overscroll-behavior: contain` (страница под экраном не прокручивается)
 - Кнопки −/+ и ✕ — настоящие `<button>` с `aria-label`; экран — `role="dialog"`
 
@@ -573,10 +583,10 @@ dispatch('sortParams/updateSortKey', { type: 'rooms', newKey: 'room01' })   // n
 `updateSortKey` пишет в `settingsData.payload` (через `updatePayloadData`) и в `localStorage`.
 Невалидный сохранённый ключ при старте сбрасывается в `config/ensureSortingKeys`.
 
-### 9.3 forceUpdate
+### 9.3 Перерисовка
 
-`SET_FORCE_UPDATE` по-прежнему коммитится, но **`MainBody` на него не подписан** (обновляется через computed).
-Не полагаться на `forceUpdate` для перерисовки.
+`forceUpdate` / `SET_FORCE_UPDATE`, `sortType` / `setSortType` и `roomId` **удалены**: экраны обновляются через computed.
+Состояние `sortParams` — только `roomTitle` и `paramTitle`.
 
 ### 9.4 Лимиты уставок (`sortParams/setLimits`)
 
@@ -584,7 +594,8 @@ dispatch('sortParams/updateSortKey', { type: 'rooms', newKey: 'room01' })   // n
 - Особые: `frequency` `{0, 1440, 1}`, `sensityRate` `{0.1, 12, 0.1}`
 - Значения приводятся к числам (в конфиге встречаются булевы)
 - `valueType === 'deviation'` → `±round(high/4)`, шаг `step/10`
-- `UPDATE_LIMITS`: проверка `!== undefined` (0 — валидный лимит)
+- Результат пишется **только** в `settingsData.limits` (root `updateLimitsData`); копии лимитов в `sortParams` нет
+- `UPDATE_LIMITS_DATA` — частичное обновление (0 — валидный лимит)
 
 ---
 
@@ -598,7 +609,7 @@ dispatch('sortParams/updateSortKey', { type: 'rooms', newKey: 'room01' })   // n
 
 ### 10.2 Мутации и данные
 
-- Константы `MUTATION_TYPES` **не используются**: мутации называются прямо (`SET_LOADING`, `SET_ERROR`, `SET_PERMIT_*`)
+- Константы `MUTATION_TYPES` **не используются**: мутации называются прямо (`SET_LOADING`, `SET_ERROR`)
 - Данные списков живут в `config`: `state.schedules[dID][room][param] = [ … ]` (аналогично `notifications`, `statistics`)
 - Мутации списков: `UPDATE_CONFIGDATA_LOCALLY`, `REMOVE_CONFIG_ITEMS`, `UPDATE_{SCHEDULE|NOTIFICATION|STATISTIC}_VALUE`
 - `config/RESET` — полный сброс данных пользователя
@@ -615,6 +626,8 @@ dispatch('sortParams/updateSortKey', { type: 'rooms', newKey: 'room01' })   // n
 ```
 
 Время — строка `"HH:MM"`; даты `createdAt`/`updatedAt` — МСК-строка.
+`savePeriod` — минуты из `utils/savePeriod.js` (`SAVE_PERIODS`, `0` — «при отклонении», месяц = 43200).
+Подпись строится из числа (`formatPeriodLabel`), поэтому старое значение 302400 показывается как «7 месяцев».
 
 ### 10.4 Пересечения времени
 
@@ -703,21 +716,22 @@ dispatch('sortParams/updateSortKey', { type: 'rooms', newKey: 'room01' })   // n
 ### 14.2 Именование
 
 ```
-src/tests/unit/
-  router.spec.js
-  store/        auth.spec.js  config.spec.js  settingsConfig.spec.js  websocket.spec.js  sortParams.spec.js
-  utils/        timeUtils.spec.js  checkOverlap.spec.js  jwt.spec.js
-  components/   AppLogin.spec.js  MainBody.spec.js
+src/tests/unit/            ← все спеки в одной папке, без подпапок
+  setup.js                 ← общий setup (глобальный мок $store и т.п.)
+  router.spec.js  index.spec.js  auth.spec.js  config.spec.js  websocket.spec.js  sortParams.spec.js
+  timeUtils.spec.js  timeFieldEditor.spec.js  checkOverlap.spec.js
+  App.spec.js  Login.spec.js  ChangePassword.spec.js  AccessDenied.spec.js  savePeriod.spec.js
 ```
 
-Имя файла = имя модуля + `.spec.js`.
+Имя файла = имя модуля (для компонентов — без префикса `App`) + `.spec.js`.
+Перед коммитом: `npx jest`, `npx vue-cli-service lint --no-fix`, сборка.
 
 ### 14.3 Структура тест-файла
 
 ```js
-// 1. Глобальные моки ДО импортов
-const localStorageMock = { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn(), clear: jest.fn() }
-global.localStorage = localStorageMock
+// 1. Моки модулей (jest.mock) — до импортов
+// localStorage в jsdom настоящий; присваивание global.localStorage его НЕ подменяет.
+// Для проверки вызовов: jest.spyOn(Storage.prototype, 'setItem'), затем spy.mockRestore()
 
 // 2. Импорты
 // 3. describe по функциональным группам; beforeEach сбрасывает моки
@@ -738,19 +752,21 @@ global.localStorage = localStorageMock
 - **`websocket.js` держит состояние на уровне модуля** (`pending`, `connectPromise`, таймеры) → `jest.resetModules()` перед каждым тестом, `jest.useFakeTimers()`
 - В jsdom нет рабочего `WebSocket` → мокать глобальный `WebSocket` (поля `readyState`, `send`, `close`, `onopen/onclose/onmessage`)
 - `logger.js` читает `process.env` при импорте → задавать `VUE_APP_LOG_LEVEL` до `require`
-- `auth.js` использует динамический `import('@/router/routes.js')` → мокать через `jest.doMock('@/router/routes.js', …)`
+- `auth.js` использует динамический `import('@/router/routes.js')` → мокать через `jest.mock('@/router/routes.js', () => ({ __esModule: true, default: mockRouter }))`
+- Компонентам `$store` передавать через `global.mocks` (глобальный мок из `setup.js` иначе перекрывает его);
+  для `mapActions('ns', …)` в мок-сторе нужен `_modulesNamespaceMap`
 
 ### 14.6 Роутер — обязательный минимум
 
-- [ ] Маршрут есть в `router.getRoutes()` по `name` (`Home`, `DashboardSettings`, `Configuration`, `Login`, `ChangePassword`, `AppProfile`, `AccessDenied`)
+- [ ] Маршрут есть в `router.getRoutes()` по `name` (`Home`, `DashboardSettings`, `Login`, `ChangePassword`, `AppProfile`, `AccessDenied`)
 - [ ] `meta` соответствует таблице п. 6.1
 - [ ] Публичный: `meta.public === true`, `requiresAuth` отсутствует
 
 Ветки `navigationGuard`:
 - [ ] `public` → `next()`, `localStorage` не вызывается
-- [ ] `Login` + авторизован + без `mustChangePassword` → `next('/')`
+- [ ] `Login` + авторизован → `next('/')`
 - [ ] `!isAuthenticated` → `next('/login')` + `setItem('redirectPath', …)`
-- [ ] `mustChangePassword` → `next('/change-password')`
+- [ ] `mustChangePassword` → `next('/change-password')`; на сам `ChangePassword` → `next()`
 - [ ] `level < requiredLevel` → `next('/access-denied')`
 - [ ] `level >= requiredLevel` → `next()`
 - [ ] Без `requiresAuth` и без `public` → `next()`
@@ -787,11 +803,11 @@ test('parseMoscowDate: 21:22:38 МСК = 18:22:38 UTC', () => {
 
 - **Единственный** файл стилей; подключается **один раз** в `main.js` (`import '@/assets/mainStyle.css'`)
 - В компонентах **нет** `<style>` (ни `scoped`, ни `src`). Новый стиль → в нужную секцию `mainStyle.css`
-- Секции: 1 Переменные · 2 База · 3 Каркас · 4 Главный экран · 5 Иконки · 6 Панель уставки · 7 Popup/Dropdown ·
-  8 Формы/авторизация · 9 Настройки · 10 Мастер конфигурации (`cfg-*`) · 11 Медиа-запросы · 12 LEGACY
+- Секции: 1 Переменные · 2 База · 3 Каркас · 4 Главный экран · 5 Иконки · 6 Экран изменения значения · 7 Popup/Dropdown ·
+  8 Формы/авторизация · 9 Настройки · 10 Медиа-запросы
 - Цвета, тени — только через переменные `:root` (`--orange`, `--header_color`, `--shadow-card`, …)
 - Сетка карточек управляется переменными на `.mainBody`: `--card-min` (мин. ширина плашки: 160px — на телефоне две в ряд; 220px на планшетах), `--card-max` (`none` на телефоне, 340px на планшетах), `--card-gap`; значения меняются в `@media`. Сетка группы комнат — `.room-group-items` (`auto-fill`, `minmax(var(--card-min), 1fr)`, карточки прижаты влево)
-- Фон: задаётся на `.app` (градиент-затемнение + `assets/bg-main.webp`, подключается через `url('~@/assets/…')`); слои `.body`, `.footer`, `.mainBody` — `transparent`, поверх них фон не рисовать. `background-attachment: fixed` плохо работает на iOS Safari — при проблемах заменить на `position: fixed` псевдоэлемент
+- Фон: задаётся на `.app` (градиент-затемнение + `assets/bg-main.webp`, подключается через `url('~@/assets/…')`); слои `.body`, `.mainBody` — `transparent`, поверх них фон не рисовать. `background-attachment: fixed` плохо работает на iOS Safari — при проблемах заменить на `position: fixed` псевдоэлемент
 - «Стекло» (плашки, вкладки группировки): переменные `--glass`, `--glass-strong`, `--glass-blur` (`backdrop-filter`); тона уставки `--tone-cool` (синий) / `--tone-warm` (жёлтый)
 - Тон плашки — необязательные классы на `.sensor-card`: `is-cool` (уставка ниже факта) и `is-warm` (уставка выше факта) красят иконку и значение уставки; без класса (датчик без уставки) — нейтральный серый
 - Плашка датчика: `.sensor-card` → `.sensor-icon-wrapper` → `.sensor-icon` (круглая подложка) + `.sensor-content` (`.sensor-title`, `.sensor-values`, `.sensor-set-value`, `.sensor-actual-value`, `.unit`). Сама иконка — компонент `<SensorIcon>` с классом **`.sensor-svg`** (не `.sensor-icon`!), размер задавать `size="60%"` или в px
@@ -799,35 +815,39 @@ test('parseMoscowDate: 21:22:38 МСК = 18:22:38 UTC', () => {
 - Экран изменения значения: `.setpoint-screen` (+ `.setpoint-header`, `.setpoint-outer-ring`, `.setpoint-inner-circle`, `.setpoint-btn`, …). Стили старой панели (`.setpointBlock`, `.setpoint-overlay`, `.setpointValue*`) удалены вместе с `MainSetpoint.vue`
 - Брейкпоинты: `376px` → `630px` → `980px` → `1200px`, затем `landscape ≤979px`, затем `≤400px`.
   **Порядок блоков важен** — более поздние переопределяют ранние. Не выносить `@media` внутрь секций
-- Не вкладывать обычные правила внутрь `@media` «для удобства» (так `cfg-*` когда-то перестали работать на узких экранах)
+- Не вкладывать обычные правила внутрь `@media` «для удобства» (так стили мастера конфигурации когда-то перестали работать на узких экранах)
 - Шапка: `.header-center` (обязателен `min-width: 0`), активная вкладка — `.top-nav.top-nav--center` с `.settings-block-title.clickable.selected` и `.tab-chevron`; разделитель — `.header-divider`. Inline-стили в шаблонах не использовать
-- Общие статусные классы: `.error`, `.success`, `.warning`, `.hint`
+- Общие статусные классы: `.error`, `.success`, `.warning`; загрузка экрана — `.loading`, ошибка загрузки — `.load-error`
+- Страницы вне главного экрана (вход, профиль, смена пароля, 403): разделитель `.page-divider`, отступы `.page-content`, вторичная кнопка `.page-secondary-btn`.
+  **Inline-стили (`style="…"`) в шаблонах не использовать**; динамические `:style` — только для вычисляемых значений (позиция меню, размер иконки)
+- Каркас: `.app` занимает ровно экран (`height: 100dvh`), шапка `.header` — по содержимому, прокручивается только `.body` (`min-height: 0; overflow-y: auto`)
+- Выделенная плашка `.sensor-card.selected`: оранжевая рамка, `--glass-strong` и увеличение `scale(1.1)` поверх соседних (`z-index: 1`)
+- Hover у плашки — только в `@media (hover: hover)` и не у выбранной (`.sensor-card:not(.selected):hover`); на сенсорных экранах hover не задаётся
+- Hover круглых кнопок «добавить/закрыть» (`.icon-settings`) — `transform` + `filter` в CSS; невидимые SVG-слои для hover в разметку не добавлять
+- `public/` содержит только `index.html`, `manifest.json`, `favicon.ico`, `webicons/`. Второго CSS-файла в `public/` нет: все стили — в `mainStyle.css`.
+  Пути в `index.html` — через `<%= BASE_URL %>` (приложение публикуется в `/app/`)
 - `touch-action: manipulation` задаётся одним списком селекторов в секции «База» — новые кликабельные элементы добавлять туда
-- Секция LEGACY — классы, не найденные в загруженных компонентах; после проверки `grep -rn` удалить
-- Динамически собираемые классы (`popup-${type}`) и классы vue-router (`router-link-exact-active`) **не удалять** как «неиспользуемые»
+- Правило для класса, которого нет ни в одном шаблоне (проверка `grep -rn`), удалять; секции LEGACY нет
+- Динамически собираемые классы (`popup-${type}`, `sensor-svg--${state}`) и классы vue-router (`router-link-exact-active`) **не удалять** как «неиспользуемые»
 - Именование: `kebab-case`; исторические исключения (`setpointValue_number`, `sensor-SetValue`) не переименовывать без правки шаблонов
 
 ---
 
 ## 16. РАСХОЖДЕНИЯ И ОТКРЫТЫЕ ВОПРОСЫ
 
-| # | Что | Решение нужно |
-|---|-----|---------------|
-| 1 | Задержка отправки уставки: в прежних правилах **2500 мс**, в коде `MainView.sendChangedData` — **300 мс** | Какое значение верно? Если 2500 — поправить код; п. 8.1 описывает текущие 300 |
-| 2 | `AppProfile.vue` на Composition API (`ref`, `computed`, `useStore`, `useRouter`) — нарушает п. 3.1 | Переписать на Options API или оформить исключение |
-| 3 | `MainBodySchedule.vue` не объявляет `emits` | Добавить `emits: ['getDataScheduleItem', 'field-selected', 'delete-schedule']` |
-| 4 | Файл `MainFooter.vue` импортируется из `ConFiguration.vue`, но не был доступен | Проверить существование и стили (`header_arrow`, `icon.big` и др. из LEGACY могут быть оттуда) |
-| 5 | Мастер `ConFiguration` кладёт `password` в JSON конфигурации; при пустом `userConfigID` пароль по умолчанию `'newConfig'` | Убедиться, что сервер хеширует и принуждает `mustChangePassword` |
-| 6 | Подпись «1 месяц» у значения 302400 мин в `MainBodyStatistic` (это 210 дней; месяц = 43200) | Уточнить ожидание сервера |
-| 7 | Классы шаблонов без CSS-правил: `hover-bg`, `settings-info-value`, `frequency-wrapper`, `frequency-unit`, `mainBodySettings-title-container`, `loading`, `statistic-checkbox-field` (его `<style scoped>` был закомментирован) | Добавить стили или убрать классы |
-| 9 | Вкладка «Общие настройки» (`general`) читает объект `common.system`; структура `common` восстановлена по клиентскому коду | Подтвердить формат `common` на сервере |
-| 8 | `.sensor-card` не реагирует на hover: прежнее правило `.mainBodyValue:hover` указывало на несуществующий класс | Нужен ли hover-эффект? |
-| 9 | Старые тесты могут ссылаться на удалённые экспорты `timeUtils`/`checkOverlap` и на прежнее поведение `parseMoscowDate` | Прогнать `jest`, обновить (п. 14.7) |
-| 10 | Серверная часть (Express/WS-обработчики) в ревизию не входила; протокол п. 5.1 восстановлен по клиентскому коду | Описать серверные обработчики отдельным разделом |
+Открытых вопросов нет. Новые расхождения между правилами и кодом заносить сюда таблицей «# | Что | Решение нужно».
+
+Закрыто 16.12.2026:
+- задержка отправки уставки — **300 мс** (п. 8.1);
+- `AppProfile.vue` переписан на Options API; `MainBodySchedule.vue` объявляет `emits`;
+- «1 месяц» у периода аналитики — месяц теперь 43200 мин, подпись строится из числа (п. 10.3);
+- классы без CSS получили стили; `public/style.css` удалён, ссылки на отсутствующие иконки и второй манифест убраны (п. 15);
+- формат `common` подтверждён сервером (п. 8.4); у плашки появился hover (п. 15);
+- ранее: мастер `ConFiguration`/`MainFooter`, пароль мастера по умолчанию, устаревшие тесты, описание сервера (`server/rules.md`).
 
 ---
 
-## 17. ЖУРНАЛ РЕВИЗИИ (22.10.2026): что исправлено в этом документе
+## 17. ЖУРНАЛ РЕВИЗИИ: что исправлено в этом документе
 
 | Раздел | Было | Стало |
 |--------|------|-------|
@@ -853,3 +873,5 @@ test('parseMoscowDate: 21:22:38 МСК = 18:22:38 UTC', () => {
 | 8.4 | Карточки без уставки выбирались и писали `room: 'common'` в payload | Только чтение; `common` исключён из списка комнат |
 | 8.6.2 | Переключатель Десктоп/Мобильный; автоопределение писалось в `mobile_navigation` как ручной выбор («залипало») | Меню `Авто / Десктоп / Мобильный`, `deviceMode` только для явного выбора, слежение за устройством на лету; на ПК у экрана уставки нет −/+ |
 | 15 | Шрифты экрана уставки отличались от плашки (нет `font-family` из-за Teleport) | Те же семейство, жирность, цвета и тон (`utils/tone.js`) |
+| 1, 2, 4, 5, 6, 9, 10, 14, 15, 16 (ревизия 16.12.2026) | Express; мастер `ConFiguration`, `/configuration`, `VUE_APP_FEATURE_CONFIGURATION`; `userConfigRequest/Edit`; `websocket/disconnect`; `forceUpdate`, `UPDATE_LIMITS`, `SET_PERMIT_*`, `resetSettingsData` и др. неиспользуемые getters/actions; `ChangePassword.vue`; `global.localStorage`-мок; секции CSS 10 и 12 | Сервер — только WebSocket; неиспользуемый код удалён; `AppChangePassword` и обязательная смена временного пароля (п. 6.4, `sessionReady`); `UNKNOWN_REQUEST`, `FORBIDDEN_DID`, `MUST_CHANGE_PASSWORD`; пользователи — только через `authAdmin.js`; актуальный список тестов и приёмы мокирования; CSS без мастера и LEGACY |
+| 3.1, 8.1, 8.4, 10.3, 15, 16 (ревизия 16.12.2026, вторая) | Исключение для `AppProfile`; «300 мс — расхождение»; формат `common` не подтверждён; `302400` = «1 месяц»; `public/style.css`; таблица открытых вопросов | Options API без исключений; 300 мс подтверждено; `common` подтверждён `modbusMap.json`; `utils/savePeriod.js`; правила каркаса, hover, страниц и `public/`; открытых вопросов нет |

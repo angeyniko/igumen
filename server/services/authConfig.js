@@ -1,19 +1,17 @@
 // services/authConfig.js
 // Единая точка: загрузка conf.env, константы авторизации, таблица прав, проверка dID.
-// ВАЖНО: этот модуль первым вызывает dotenv.config(), поэтому любой модуль,
-// который делает require('./authConfig') до чтения process.env, получает уже
-// загруженные переменные (раньше userStore читал env ДО dotenv.config()).
+// conf.env загружается через ./env до чтения process.env.
 'use strict';
 
-require('dotenv').config({ path: './conf.env' });
+require('./env');
 const crypto = require('crypto');
+const logger = require('./logger.js');
 
 const env = process.env;
 const int = (v, d) => {
   const n = parseInt(v, 10);
   return Number.isFinite(n) ? n : d;
 };
-const bool = (v, d) => (v === undefined ? d : String(v).toLowerCase() === 'true');
 
 const isProd = env.LOG_LEVEL === 'production';
 const OLD_DEFAULT_SECRET = 'default-poDDysecret-key';
@@ -24,22 +22,18 @@ function resolveJwtSecret() {
   if (s && s !== OLD_DEFAULT_SECRET) {
     if (s.length < 32) {
       if (isProd) throw new Error('[authConfig] JWT_SECRET должен быть не короче 32 символов');
-      console.warn('[authConfig] ⚠️ JWT_SECRET короче 32 символов. Сгенерируйте: openssl rand -hex 32');
+      logger.logWarnMessage('[authConfig] ⚠️ JWT_SECRET короче 32 символов. Сгенерируйте: openssl rand -hex 32');
     }
     return s;
   }
   if (isProd) throw new Error('[authConfig] JWT_SECRET не задан (или равен старому значению по умолчанию)');
-  console.warn('[authConfig] ⚠️ JWT_SECRET не задан — создан временный. Токены перестанут действовать после перезапуска.');
+  logger.logWarnMessage('[authConfig] ⚠️ JWT_SECRET не задан — создан временный. Токены перестанут действовать после перезапуска.');
   return crypto.randomBytes(48).toString('hex');
 }
 
 // ── dID: используется в именах файлов, поэтому строго ограничиваем алфавит ──
 const DID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const isValidDID = (v) => typeof v === 'string' && DID_RE.test(v);
-function assertDID(v) {
-  if (!isValidDID(v)) throw new Error('Недопустимый dID');
-  return v;
-}
 
 // ── Таблица прав ────────────────────────────────────────────────────────
 // Минимальный permissionLevel для каждого type → request.
@@ -70,10 +64,6 @@ const REQUIRED_LEVEL = {
     addstatistics: 2,
     delstatistics: 2,
     updatestatistics: 2,
-    createUser: 3,
-    linkUserToDataSource: 3,
-    userConfigRequest: 3,
-    userConfigEdit: 3,
   },
 };
 
@@ -92,18 +82,14 @@ module.exports = {
   LOGIN_WINDOW_MS: int(env.AUTH_LOGIN_WINDOW_MS, 15 * 60 * 1000),
   LOGIN_LOCK_MS: int(env.AUTH_LOGIN_LOCK_MS, 15 * 60 * 1000),
 
-  AUTH_TIMEOUT_MS: int(env.AUTH_TIMEOUT_MS, 60 * 1000), // сколько можно висеть без логина (0 — выключено)
+  // Сессия закрывается после стольких мс без активности (0 — не закрывать)
+  AUTH_TIMEOUT_MS: int(env.AUTH_TIMEOUT_MS, 60 * 60 * 1000),
 
-  // true → без настроенных токенов NodeRED подключиться не сможет
-  STRICT: bool(env.AUTH_STRICT, isProd),
-  TRUST_PROXY: bool(env.TRUST_PROXY, false),
 
   DID_RE,
   isValidDID,
-  assertDID,
 
   REQUIRED_LEVEL,
   DASH_ALLOWED_TYPES: ['auth', 'get', 'post'],        // что вообще принимаем от Vue
   PUBLIC_AUTH_REQUESTS: new Set(['login', 'resume']), // доступны без сессии
-  SESSION_AUTH_REQUESTS: new Set(['logout', 'refresh', 'changePassword']),
 };

@@ -1,7 +1,7 @@
 <!-- components/MainBody.vue -->
 <template>
   <div v-if="showLoading" class="loading">Загрузка...</div>
-  <div v-else-if="error" class="error">
+  <div v-else-if="error" class="error load-error">
     {{ error }}
     <button type="button" @click="retryLoad">Повторить</button>
   </div>
@@ -26,7 +26,6 @@
             :paramKey="item.paramKey"
             :setValue="item.setValue"
             :timeUpdated="item.timeDiff"
-            :roomTitle="''"
             :isSelected="isSelected(item)"
             @click="selectItem(item)"
           />

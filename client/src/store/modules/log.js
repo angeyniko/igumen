@@ -1,24 +1,6 @@
 // store/modules/log.js
-const MAX_ERRORS = 100; // защита от бесконечного роста массива в памяти
-
 export default {
   namespaced: true,
-
-  state: () => ({
-    errors: [],
-  }),
-
-  mutations: {
-    ADD_ERROR(state, error) {
-      state.errors.push({
-        message: error?.message || String(error),
-        timestamp: new Date().toISOString(),
-      });
-      if (state.errors.length > MAX_ERRORS) {
-        state.errors.splice(0, state.errors.length - MAX_ERRORS);
-      }
-    },
-  },
 
   actions: {
     // Отправка лога напрямую в уже открытый сокет. Намеренно НЕ через
@@ -39,16 +21,11 @@ export default {
       }
     },
 
-    addError({ commit, dispatch }, error) {
-      commit('ADD_ERROR', error);
+    addError({ dispatch }, error) {
       dispatch('sendLogToServer', {
         type: 'error',
         message: error?.message || String(error),
       });
     },
-  },
-
-  getters: {
-    getErrors: (state) => state.errors,
   },
 };

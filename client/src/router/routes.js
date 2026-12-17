@@ -3,23 +3,10 @@ import { createRouter, createWebHistory } from 'vue-router';
 import MainView from '../components/MainView.vue';
 import Login from '../components/AppLogin.vue';
 import Profile from '../components/AppProfile.vue';
+import ChangePassword from '../components/AppChangePassword.vue';
 import AccessDenied from '../components/AccessDenied.vue';
 import store from '@/store';
 import logger from '../store/modules/logger';
-
-// ─── Feature-флаги сборки ─────────────────────────────────────────────────
-// function isFeatureEnabled(envKey) {
-//   return process.env[envKey] !== 'false';
-// }
-
-// const featureRoutes = [
-//   ...(isFeatureEnabled('VUE_APP_FEATURE_CONFIGURATION') ? [{
-//     path: '/configuration',
-//     name: 'Configuration',
-//     component: () => import('../ConFiguration.vue'),
-//     meta: { public: true },
-//   }] : []),
-// ];
 
 const routes = [
   // ── Главный экран: MainView (shell) + вложенные дочерние ───────────────
@@ -52,6 +39,12 @@ const routes = [
     name: 'Login',
     component: Login,
     meta: { public: true },
+  },
+  {
+    path: '/change-password',
+    name: 'ChangePassword',
+    component: ChangePassword,
+    meta: { requiresAuth: true, requiredLevel: 1 },
   },
   {
     path: '/profile',
@@ -95,6 +88,12 @@ export const navigationGuard = (to, from, next) => {
   if (!isAuthenticated) {
     localStorage.setItem('redirectPath', to.fullPath);
     return next('/login');
+  }
+
+  // Пока временный пароль не сменён, сервер отклоняет все запросы данных —
+  // пускаем только на страницу смены пароля.
+  if (store.getters['auth/mustChangePassword'] && to.name !== 'ChangePassword') {
+    return next('/change-password');
   }
 
   // 3. Уровень доступа — максимальное требование из всех matched.

@@ -45,14 +45,19 @@ export default {
       dropdownIsVisible: 'dropdown/isVisible',
       dropdownMenuItems: 'dropdown/menuItems',
       dropdownAnchorEl: 'dropdown/anchorEl',
+      mustChangePassword: 'auth/mustChangePassword',
     }),
+    // Данные загружаются, когда пользователь вошёл и сменил временный пароль:
+    // до этого сервер отклоняет запросы данных (MUST_CHANGE_PASSWORD).
+    sessionReady() {
+      return this.isAuthenticated && !this.mustChangePassword;
+    },
   },
 
   watch: {
     // Срабатывает и при старте (сессия восстановлена в main.js), и при входе
-    // без перезагрузки страницы. Раньше инициализация была только в mounted(),
-    // а менеджер уставок (setpointsManager) не создавался нигде.
-    isAuthenticated: {
+    // без перезагрузки страницы, и после смены временного пароля.
+    sessionReady: {
       immediate: true,
       handler(value) {
         if (value) this.initSession();
