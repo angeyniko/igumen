@@ -11,6 +11,11 @@ import logger from './modules/logger';
 import popup from './modules/popup';
 import dropdown from './modules/dropdown';
 import { nowMoscow } from '@/utils/timeUtils';
+import appearance from './modules/appearance';
+import notifications from './modules/notifications';
+import scenarios from './modules/scenarios';
+import modes from './modules/modes';
+import paramTitles from './modules/paramTitles';
 
 // Поля payload → ключи localStorage (выбор пользователя переживает перезагрузку)
 const PERSISTED_PAYLOAD_KEYS = {
@@ -41,6 +46,11 @@ const store = createStore({
     settingsConfig,
     popup,
     dropdown,
+    appearance,
+    notifications,
+    scenarios,
+    modes,
+    paramTitles,
   },
 
   mutations: {
@@ -100,7 +110,8 @@ const store = createStore({
   },
 
   actions: {
-    initializeStore({ commit }) {
+    // Восстановление сессии и темы из localStorage (вызывается из main.js до монтирования)
+    async initializeStore({ dispatch, commit }) {
       let raw = null;
       try { raw = localStorage.getItem('authSession'); } catch { /* приватный режим */ }
 
@@ -121,8 +132,10 @@ const store = createStore({
           logger.error('[store] не удалось восстановить сессию', e);
         }
       }
-      // старый ключ — чистим
       if (localStorage.getItem('authData')) localStorage.removeItem('authData');
+
+      // Восстанавливаем тему фона при загрузке приложения
+      await dispatch('appearance/restore');
     },
 
     // Создаёт менеджер уставок для текущего dID (вызывается из App.vue после входа).
@@ -165,7 +178,7 @@ const store = createStore({
     level: (state) => state.auth.level || 0,
     dID: (state) => state.auth.dID || null,
 
-    // Тип настроек: 'schedules' | 'notifications' | 'statistics'
+    // Тип настроек: 'schedules' | 'statistics'
     typeSettingsKey: (state) => state.config.typeSettingsKey,
     getSetpointsManager: (state) => state.setpointsManager,
     settingsDataLimits: (state) => state.settingsData?.limits,

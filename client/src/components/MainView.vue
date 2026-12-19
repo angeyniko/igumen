@@ -1,6 +1,6 @@
 <!-- components/MainView.vue -->
 <template>
-  <div class="app">
+  <div class="app" :class="bgThemeClass" :style="bgCustomStyle">
     <svg display="none">
       <symbol id="homeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
@@ -25,7 +25,7 @@
         <!-- На главной — одна активная вкладка (клик = следующая) -->
         <nav v-if="showTabs" class="top-nav top-nav--center" role="tablist">
           <div
-            class="settings-block-title clickable selected"
+            class="settings-block-title clickable header-tab"
             role="tab"
             aria-selected="true"
             :aria-label="`Вкладка: ${currentTabLabel}. Нажмите, чтобы переключить на следующую.`"
@@ -39,24 +39,60 @@
           </div>
         </nav>
 
+        <!-- «Сценарии ↔ Режимы»: заголовок переключает экран (как вкладки главного) -->
+        <nav v-else-if="switchTarget" class="top-nav top-nav--center" role="tablist">
+          <div
+            class="settings-block-title clickable header-tab"
+            role="tab"
+            aria-selected="true"
+            :aria-label="`${headerTitle}. Нажмите, чтобы открыть «${switchTarget.title}».`"
+            tabindex="0"
+            data-test="header-switch"
+            @click="switchScreen"
+            @keydown.enter.prevent="switchScreen"
+            @keydown.space.prevent="switchScreen"
+          >
+            <p>{{ headerTitle }}</p>
+            <span class="tab-chevron" aria-hidden="true">›</span>
+          </div>
+        </nav>
+
         <div v-else class="header-center">
           <h2>{{ headerTitle }}</h2>
         </div>
 
-        <div class="icon" @click="openMenu">
+        <div class="icon menu-icon" @click="openMenu">
           <svg width="24" height="24" viewBox="0 0 24 24">
             <use href="#menuIcon"></use>
           </svg>
         </div>
       </div>
       <p class="header-divider"></p>
+      <!-- Режимы работы на главном экране: нажатие — экран «Режимы» -->
+      <button
+        v-if="showTabs && modesLoaded"
+        type="button"
+        class="modes-strip"
+        data-test="modes-strip"
+        :aria-label="`Режимы работы: ${modesText}. Открыть экран режимов.`"
+        @click="$router.push({ name: 'Modes' })"
+      >
+        <span class="modes-strip-label">Режим:</span>
+        <span v-if="!activeModes.length" class="modes-strip-item modes-strip-item--none">не выбран</span>
+        <span
+          v-for="m in activeModes"
+          :key="m.id"
+          class="modes-strip-item"
+          :class="`modes-strip-item--${m.id}`"
+        >{{ m.icon }} {{ m.title }}</span>
+      </button>
     </header>
 
     <!-- ── ТЕЛО ─────────────────────────────────────────────────────── -->
     <div class="body">
       <router-view
         :key="routeKey"
-        :active-tab="showTabs ? activeTab : undefined"
+        :active-tab="showTabs ? shownTab : undefined"
         @getComponentData="getComponentData"
         @updateTypeValue="editValueMainSetpoint"
       />
@@ -78,15 +114,20 @@
     @update-value="onScreenUpdateValue"
     @close="onScreenClose"
   />
+
+  <!-- ── Экран настройки уведомления (иконка плашки; тоже рендерится в <body>) ── -->
+  <NotificationScreen />
 </template>
 
 <script>
 import logger from '@/store/modules/logger.js';
 import { mapGetters, mapActions } from 'vuex';
 import SetpointScreen from '@/components/SetpointScreen.vue';
+import NotificationScreen from '@/components/NotificationScreen.vue';
 import { nowMoscow } from '@/utils/timeUtils';
 // Вкладки — единый источник с MainBody.vue
-import { TAB_KEYS, TAB_STORAGE_KEY, getTab, readSavedTab } from '@/utils/mainTabs';
+import { MODES } from '@/utils/modes';
+import { TAB_KEYS, TAB_STORAGE_KEY, DEFAULT_TAB, getTab, readSavedTab } from '@/utils/mainTabs';
 
 // Подписи редактируемого поля на экране изменения значения (когда правится не уставка)
 const FIELD_LABELS = {
@@ -99,7 +140,7 @@ const FIELD_LABELS = {
 
 export default {
   name: 'MainView',
-  components: { SetpointScreen },
+  components: { SetpointScreen, NotificationScreen },
 
   provide() {
     return {
@@ -110,7 +151,7 @@ export default {
 
   data() {
     return {
-      request: null,          // 'setpoints' | 'schedules' | 'notifications' | 'statistics'
+      request: null,          // 'setpoints' | 'schedules' | 'statistics'
       valueTitle: 'value',    // какое поле правится: 'value' | 'startTime' | 'endTime' | 'frequency' | …
       setpoint: null,
       screenData: {},
@@ -119,9 +160,17 @@ export default {
   },
 
   computed: {
-    ...mapGetters(['dID', 'showSetpoint']),
-    ...mapGetters('config', ['isMobile', 'deviceMode']),
+    ...mapGetters(['dID', 'showSetpoint', 'level']),
+    ...mapGetters('config', ['isMobile']),
+    ...mapGetters('appearance', ['bgThemeClass', 'customColor']), 
     
+    bgCustomStyle() {
+      // Если выбрана тема "Свой цвет", передаем цвет в CSS-переменную
+      if (this.bgThemeClass === 'bg-theme--color') {
+        return { '--custom-bg-color': this.customColor };
+      }
+      return {};
+    },
     // Лимиты поля по умолчанию подставляются ПОЭЛЕМЕНТНО: null в limHigh/limLow раньше
     // превращался в 0 при сравнении и «схлопывал» диапазон
     screenLimits() {
@@ -134,6 +183,7 @@ export default {
     },
 
     headerTitle() {
+      if (this.$route.meta?.title) return this.$route.meta.title;
       return this.$route.params.settingsType ? 'Настройки' : 'Панель управления';
     },
 
@@ -141,8 +191,37 @@ export default {
       return this.$route.name === 'Home';
     },
 
+    // Экран, на который переключает заголовок (meta.switchTo); недоступный по уровню — нет
+    switchTarget() {
+      const name = this.$route.meta?.switchTo;
+      if (!name) return null;
+      const target = this.$router.getRoutes().find((r) => r.name === name);
+      if (!target || (target.meta?.requiredLevel || 1) > (this.level || 0)) return null;
+      return { name, title: target.meta?.title || name };
+    },
+
+    modesLoaded() {
+      return this.$store.getters['modes/loaded'];
+    },
+    activeModes() {
+      const active = this.$store.getters['modes/active'] || [];
+      return MODES.filter((m) => active.includes(m.id));
+    },
+    modesText() {
+      return this.activeModes.map((m) => m.title).join(', ') || 'не выбран';
+    },
+
+    tabKeys() {
+      return TAB_KEYS;
+    },
+
+    // Показываемая вкладка: выбранная, если доступна, иначе первая
+    shownTab() {
+      return this.tabKeys.includes(this.activeTab) ? this.activeTab : DEFAULT_TAB;
+    },
+
     currentTabLabel() {
-      return getTab(this.activeTab).label;
+      return getTab(this.shownTab).label;
     },
 
     showFooterSetpoint() {
@@ -221,8 +300,9 @@ export default {
 
     // ── Вкладки ─────────────────────────────────────────────────────
     cycleTab() {
-      const idx = TAB_KEYS.indexOf(this.activeTab);
-      this.setActiveTab(TAB_KEYS[(idx + 1) % TAB_KEYS.length]);
+      const keys = this.tabKeys;
+      const idx = keys.indexOf(this.shownTab);
+      this.setActiveTab(keys[(idx + 1) % keys.length]);
     },
 
     setActiveTab(tabKey) {
@@ -236,6 +316,10 @@ export default {
     },
 
     // ── Навигация ────────────────────────────────────────────────────
+    switchScreen() {
+      if (this.switchTarget) this.$router.push({ name: this.switchTarget.name });
+    },
+
     goHome() {
       this.$store.commit('SHOW_SETPOINT', false);
       this.$router.push('/');
@@ -243,20 +327,13 @@ export default {
 
     openMenu(event) {
       event.stopPropagation();
-      // Режим устройства: «Авто» определяет по устройству, остальные — принудительно.
-      // Галочка показывает выбранный режим.
-      const modeItem = (mode, label) => ({
-        label: `${this.deviceMode === mode ? '✓ ' : ''}${label}`,
-        action: `deviceMode:${mode}`,
-      });
       this.show({
         items: [
           { label: 'Профиль',   action: 'profile'  },
+          // Сценарии — настройка (уровень 2), как и маршрут /scenarios
+          ...(this.level >= 2 ? [{ label: 'Сценарии', action: 'scenarios' }] : []),
+          { label: 'Настройки', action: 'settings' },
           { label: 'Выйти',     action: 'logout'   },
-          { divider: true },
-          modeItem('auto', '🔄 Авто'),
-          modeItem('desktop', '🖥️ Десктоп'),
-          modeItem('mobile', '📱 Мобильный'),
         ],
         anchorElement: event.currentTarget,
       });
@@ -320,8 +397,7 @@ export default {
             break;
           }
 
-          case 'schedules':
-          case 'notifications': {
+          case 'schedules': {
             if (value_details === 'minutes' || value_details === 'hours') {
               const result = await this.$store.dispatch(
                 'settingsConfig/settingsConfigUpdate',
@@ -412,6 +488,9 @@ export default {
 
       if (this.setpointUpdateTimer) clearTimeout(this.setpointUpdateTimer);
       this.setpointUpdateTimer = setTimeout(async () => {
+        // Отправка уже выполняется: flushPendingUpdate при закрытии экрана не должен
+        // отправлять то же значение второй раз (раньше каждое значение уходило дважды)
+        this.setpointUpdateTimer = null;
         try {
           await this.$store.dispatch('config/updateSetpointServer');
           logger.info('[MainView] - sendChangedData - отправлено на сервер');

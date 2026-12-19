@@ -11,10 +11,15 @@ const cfg = require('./services/authConfig');
 const wsManager = require('./classes/wsManager.js');
 const modbusManager = require('./classes/modBusTCPManager');
 const modbusBridge = require('./services/modbusTCPBridge.js');
-const { readFileSafely } = require('./services/configStore');
+const modbusRtuBridge = require('./services/modbusRTUBridge.js');
+const { createCommandGateway } = require('./services/commandGateway.js');
+const notifyConfig = require('./services/notifyConfig.js');
+const notificationService = require('./services/notificationService.js');
+const scenarioEngine = require('./services/scenarioEngine.js');
+const { readFileIfExists } = require('./services/configStore');
 const { addMessageToQueue, processAllQueues } = require('./services/messageStore.js');
 const { handleAuth, handleGet, handlePost } = require('./services/messageHandlers.js');
-const { validType, validPost, checkSetpointValue, redactMessage } = require('./services/validate');
+const { validType, validPost, redactMessage } = require('./services/validate');
 
 const wsRedPORT = process.env.WSR_PORT_IN || 9200;
 const wsDashPORT = process.env.WSD_PORT_IN || 9202;
@@ -22,6 +27,8 @@ const wsDashPORT = process.env.WSD_PORT_IN || 9202;
 // ── Флаги управления потоками ─────────────────────────────────────────
 const NODERED_ENABLED = String(process.env.NODERED_ENABLED ?? 'true').toLowerCase() === 'true';
 const MODBUS_ENABLED  = String(process.env.MODBUS_ENABLED  ?? 'true').toLowerCase() === 'true';
+const MODBUS_RTU_ENABLED = String(process.env.MODBUS_RTU_ENABLED ?? 'false').toLowerCase() === 'true';
+const SCENARIO_ENABLED = String(process.env.SCENARIO_ENABLED ?? 'true').toLowerCase() === 'true';
 
 const QUEUE_PROCESS_INTERVAL = 15000;
 const SESSION_CLEANUP_INTERVAL = 60_000;
@@ -29,7 +36,8 @@ const FORCE_SHUTDOWN_MS = 5000;
 
 logger.logInfoMessage(
   `[Serverapp] - потоки: VUE=ON, NodeRED=${NODERED_ENABLED ? 'ON' : 'OFF'}, ` +
-  `Modbus=${MODBUS_ENABLED ? 'ON' : 'OFF'}`
+  `Modbus TCP=${MODBUS_ENABLED ? 'ON' : 'OFF'}, Modbus RTU=${MODBUS_RTU_ENABLED ? 'ON' : 'OFF'}, ` +
+  `уведомления=${notifyConfig.NOTIFICATION_ENABLED ? 'ON' : 'OFF'}, сценарии=${SCENARIO_ENABLED ? 'ON' : 'OFF'}`
 );
 
 // ── Пользователи ──────────────────────────────────────────────────────
@@ -66,7 +74,41 @@ if (MODBUS_ENABLED) {
   modbusBridge.init({ broadcast });
   logger.logInfoMessage('[Serverapp] - Запускаем modbusBridge TCP');
 } else {
-  logger.logInfoMessage('[Serverapp] - Modbus отключён (MODBUS_ENABLED=false)');
+  logger.logInfoMessage('[Serverapp] - Modbus TCP отключён (MODBUS_ENABLED=false)');
+}
+
+// Modbus RTU (docs/modbus-rtu.md): конфигурация MODBUS_RTU_CONF, по умолчанию ./modBus/modbusConf.json
+if (MODBUS_RTU_ENABLED) {
+  modbusRtuBridge.init({ broadcast })
+    .catch((e) => logger.logErrorMessage(`[Serverapp] - Modbus RTU не запущен: ${e.message}`));
+} else {
+  logger.logInfoMessage('[Serverapp] - Modbus RTU отключён (MODBUS_RTU_ENABLED=false)');
+}
+
+// ── Команды изменения: приложение и движок сценариев ──────────────────
+// Тег Modbus TCP / RTU → запись в устройство (конфиг обновится после подтверждения);
+// иначе → handlePost и пересылка другим клиентам dID (кроме LOCAL_ONLY_POST и неизвестных).
+const commandGateway = createCommandGateway({
+  handlePost,
+  broadcast,
+  bridges: [
+    { name: 'modbus', enabled: () => MODBUS_ENABLED, handleCommand: modbusBridge.handleCommand },
+    { name: 'modbus-rtu', enabled: () => MODBUS_RTU_ENABLED, handleCommand: modbusRtuBridge.handleCommand },
+  ],
+  readConfig: async (dID) => (await readFileIfExists(dID, 'config'))?.data || {},
+  sendError: (clientId, dID, request, payload) =>
+    wsManager.sendToConnection('VUE_connections', clientId, 'error', request, dID, payload),
+  // Команда пользователя: сценарии не трогают эту точку manualOverrideSec
+  onCommand: (dID, message, clientId) => {
+    if (clientId && SCENARIO_ENABLED) scenarioEngine.get().onManualCommand(dID, message);
+  },
+});
+
+// ── Уведомления по условиям и сценарии ────────────────────────────────
+if (notifyConfig.NOTIFICATION_ENABLED) notificationService.get().start();
+if (SCENARIO_ENABLED) {
+  scenarioEngine.setExecutor(commandGateway.execute);
+  scenarioEngine.get().start();
 }
 
 // ── Периодические задачи ──────────────────────────────────────────────
@@ -211,38 +253,18 @@ WSSDash.on('connection', (ws) => {
   });
 });
 
-// post от Dashboard.
-//  • Тег Modbus: значение проверяется по лимитам и пишется в устройство.
-//    Конфиг обновится только после подтверждённой записи (modbusBridge.publish).
-//  • Иначе: handlePost сохраняет изменения; при успехе сообщение пересылается
-//    в NodeRED (кроме служебных запросов из LOCAL_ONLY_POST и неизвестных).
+// post от Dashboard — через commandGateway (см. выше).
 async function handleDashPost(connectionId, data) {
-  const dID = data.name;
-
-  if (MODBUS_ENABLED && modbusBridge.isModbusItem(data)) {
-    if (data.request === 'setpoints') {
-      const p = data.payload || {};
-      const { data: config } = await readFileSafely(dID, 'config');
-      const check = checkSetpointValue(config, p.key, p.item_value ?? p.value);
-      if (!check.ok) {
-        wsManager.sendToConnection('VUE_connections', connectionId, 'error', 'setpointError', dID, {
-          code: check.code, message: check.message,
-        });
-        return;
-      }
-    }
-    modbusBridge.handleCommand(connectionId, data);
-    return;
-  }
-
-  const result = await handlePost(connectionId, data);
-  if (result.ok && result.forward && NODERED_ENABLED) {
-    broadcast(connectionId, dID, data);
-  }
+  await commandGateway.execute({ dID: data.name, message: data, clientId: connectionId });
 }
 
 // ── Рассылка ──────────────────────────────────────────────────────────
 function broadcast(excludeClientId, dID, data, targets = null) {
+  // Новое значение точки — движку сценариев (данные NodeRED, Modbus TCP / RTU, команды)
+  if (SCENARIO_ENABLED && data?.type === 'post') {
+    scenarioEngine.get().onPost(dID, data)
+      .catch((e) => logger.logErrorMessage(`[Serverapp] - сценарии: ${e.message}`));
+  }
   if (!targets) {
     targets = NODERED_ENABLED ? ['VUE_connections', 'nRED_connections'] : ['VUE_connections'];
   }
@@ -325,10 +347,16 @@ async function handleShutdown() {
 
   try {
     wsManager.stopHeartbeat();
+    if (SCENARIO_ENABLED) scenarioEngine.get().stop();
+    if (notifyConfig.NOTIFICATION_ENABLED) notificationService.get().stop();
     if (MODBUS_ENABLED) {
       modbusBridge.stop();
       modbusManager.cleanup();
-      safeWrite('✅ Modbus остановлен');
+      safeWrite('✅ Modbus TCP остановлен');
+    }
+    if (MODBUS_RTU_ENABLED) {
+      modbusRtuBridge.stop();
+      safeWrite('✅ Modbus RTU остановлен');
     }
 
     wsManager.cleanup('VUE_connections');

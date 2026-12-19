@@ -1,10 +1,13 @@
-// serverApp/scripts/authAdmin.js
+// scripts/authAdmin.js — управление пользователями из консоли (единственный способ: через WebSocket
+// пользователи не создаются и не меняются).
 'use strict';
 
-require('dotenv').config({ path: './conf.env' });
-
+// conf.env загружается через services/env.js (как у сервера). Относительные пути
+// (USERS_FILE, AUTH_KEY_FILE) считаются от папки сервера.
 const path = require('path');
-process.chdir(path.join(__dirname, '..')); // работаем из корня serverApp
+
+process.chdir(path.join(__dirname, '..'));
+require('../services/env');
 
 const userStore = require('../services/userStore');
 
@@ -16,7 +19,10 @@ async function main() {
       const { users, datasources } = await userStore.loadUsers();
       console.log('Пользователи:');
       for (const u of users) {
-        console.log(`  [${u.id}] ${u.username}  level=${u.permissionLevel}  dID=${u.dID}  mustChange=${!!u.mustChangePassword}`);
+        console.log(
+          `  [${u.id}] ${u.username}  level=${u.permissionLevel}  dID=${u.dID}  ` +
+          `disabled=${!!u.disabled}  mustChange=${!!u.mustChangePassword}  default=${u.defaultPassword ? 'yes' : 'no'}`
+        );
       }
       console.log('Источники данных:');
       for (const d of datasources) {
@@ -29,7 +35,8 @@ async function main() {
       const [username, newPassword] = args;
       if (!username || !newPassword) throw new Error('usage: setPassword <username> <newPassword>');
       const u = await userStore.setPassword(username, newPassword);
-      console.log(`OK. Пароль для "${u.username}" обновлён. При входе пользователь должен будет его сменить.`);
+      console.log(`OK. Пароль для "${u.username}" обновлён (он же — пароль по умолчанию).`);
+      console.log('При входе пользователь сменит его или оставит прежним.');
       break;
     }
 
@@ -42,7 +49,16 @@ async function main() {
         username, password, parseInt(level, 10), dID, sourceName || dID
       );
       console.log('OK. Создан пользователь:', res.user);
-      console.log('При первом входе пользователь должен будет сменить пароль.');
+      console.log('При первом входе пользователь сменит пароль или оставит прежним.');
+      break;
+    }
+
+    case 'resetPassword': {
+      const [username] = args;
+      if (!username) throw new Error('usage: resetPassword <username>');
+      const u = await userStore.resetPassword(username);
+      console.log(`OK. Пароль "${u.username}" сброшен к паролю по умолчанию; при входе потребуется задать свой.`);
+      console.log('Все прежние JWT этого пользователя отозваны (tokenVersion++).');
       break;
     }
 
@@ -77,7 +93,7 @@ async function main() {
       }
       break;
     }
-        case 'deleteDataSource': {
+    case 'deleteDataSource': {
       const [did] = args;
       if (!did) throw new Error('usage: deleteDataSource <dID>');
       try {
@@ -112,14 +128,54 @@ async function main() {
       break;
     }
 
+    case 'show': {
+      const [username] = args;
+      if (!username) throw new Error('usage: show <username>');
+      const u = await userStore.findUser(username);
+      if (!u) throw new Error('Пользователь не найден');
+      console.log(JSON.stringify(userStore.toPublic(u), null, 2));
+      break;
+    }
+
+    case 'setLevel': {
+      const [username, level] = args;
+      if (!username || !level) throw new Error('usage: setLevel <username> <1|2|3>');
+      const { user } = await userStore.updateUser(username, { permissionLevel: level });
+      console.log(`OK. "${user.username}": level=${user.permissionLevel}. Прежние JWT отозваны.`);
+      break;
+    }
+
+    case 'disable':
+    case 'enable': {
+      const [username] = args;
+      if (!username) throw new Error(`usage: ${cmd} <username>`);
+      const { user } = await userStore.updateUser(username, { disabled: cmd === 'disable' });
+      console.log(`OK. "${user.username}": disabled=${user.disabled}.`);
+      break;
+    }
+
+    case 'setEmail': {
+      const [username, email] = args;
+      if (!username) throw new Error('usage: setEmail <username> [email]');
+      const { user } = await userStore.updateUser(username, { email: email || null });
+      console.log(`OK. "${user.username}": email=${user.email || '—'}.`);
+      break;
+    }
+
     default:
       console.log([
         'Usage:',
         '  node scripts/authAdmin.js list',
-        '  node scripts/authAdmin.js setPassword <username> <newPassword>',
+        '  node scripts/authAdmin.js show <username>',
+        '  node scripts/authAdmin.js setPassword <username> <newPassword>   (он же — пароль по умолчанию)',
+        '  node scripts/authAdmin.js resetPassword <username>              (вернуть к паролю по умолчанию)',
         '  node scripts/authAdmin.js setDID <username> <newDID> [sourceName]',
         '  node scripts/authAdmin.js createUser <username> <password> <level> [dID] [sourceName]',
         '  node scripts/authAdmin.js bump <username>',
+        '  node scripts/authAdmin.js setLevel <username> <1|2|3>',
+        '  node scripts/authAdmin.js disable <username>',
+        '  node scripts/authAdmin.js enable <username>',
+        '  node scripts/authAdmin.js setEmail <username> [email]',
         '  node scripts/authAdmin.js deleteUser <username>',
         '  node scripts/authAdmin.js deleteDataSource <dID>',
         '  node scripts/authAdmin.js cleanDataSources',

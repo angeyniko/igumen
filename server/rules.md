@@ -21,8 +21,11 @@
 ## Архитектура
 
 - Сервер работает только через WebSocket: порт Dashboard (`WSD_PORT_IN`, 9202) и порт NodeRED (`WSR_PORT_IN`, 9200). HTTP-сервера (Express) нет — не добавляй его без необходимости.
-- Флаги `NODERED_ENABLED` и `MODBUS_ENABLED` включают и выключают соответствующие потоки. Связка с NodeRED сейчас не используется, но сохраняется для будущих задач — не удаляй её.
-- Modbus — только TCP (`services/modbusTCPBridge.js`, `classes/modBusTCPManager.js`); Modbus RTU удалён.
+- Флаги `NODERED_ENABLED`, `MODBUS_ENABLED`, `MODBUS_RTU_ENABLED`, `NOTIFICATION_ENABLED`, `SCENARIO_ENABLED` включают и выключают соответствующие потоки. Связка с NodeRED сейчас не используется, но сохраняется для будущих задач — не удаляй её.
+- Modbus TCP — `services/modbusTCPBridge.js`, `classes/modBusTCPManager.js`; Modbus RTU (Master/Slave) — `modBus/`, `services/modbusRTUBridge.js`, описание — `docs/modbus-rtu.md`, проверка — `node tools/modbusRtuCheck.js` (нужен python3).
+- Команды на устройства (уставки и системные значения от пользователя и от сценариев) идут **только** через `services/commandGateway.js`: проверка `checkSetpointValue`, передача в мосты Modbus TCP/RTU, запись в файл конфигурации. Не пиши в устройства и файлы уставок в обход шлюза.
+- Уведомления по условиям (`notificationService`, `docs/notifications.md`), режимы (`modeService`, `docs/modes.md`), сценарии (`scenarioEngine` выполняет их на сервере, `docs/scenarios.md`) и свои названия параметров (`paramTitleService`, `docs/param-titles.md`) — серверные механизмы. При изменении протокола или формата файлов обновляй соответствующий документ в `docs/`.
+- Не перенесены из homeAutomation и не добавляются без решения владельца: видео, Telegram, редактор устройств Node-RED (`devices.json`), управление пользователями через WebSocket.
 
 ## Безопасность и принятые решения
 
@@ -33,11 +36,13 @@
 - Изменение файла конфигурации выполняй через `configStore.updateConfig(dID, type, mutator)`: чтение, изменение и запись идут под блокировкой файла, кэш обновляется только после успешной записи.
 - Значение уставки проверяй через `checkSetpointValue()` по `init.limits` конфигурации до записи в файл или устройство.
 - Новый post-запрос от Dashboard: добавь `case` в `handlePost` (`services/messageHandlers.js`) и требуемый уровень в `REQUIRED_LEVEL` (`services/authConfig.js`; без записи действует `_default` = 1). Неизвестный запрос получает `UNKNOWN_REQUEST` и **не пересылается** в NodeRED — не возвращай «ok» по умолчанию.
-- Служебные post-запросы, которые не должны уходить в NodeRED и другим клиентам, добавляй в `LOCAL_ONLY_POST`.
+- Служебные post-запросы, которые не должны уходить в NodeRED и другим клиентам, добавляй в `LOCAL_ONLY_POST` (сейчас `wsConnect`, `modes`, `scenarios`, `notification`, `paramTitles`).
 - Управления пользователями через WebSocket нет. Пользователей создаёт и сбрасывает пароли только администратор скриптом `scripts/authAdmin.js`.
 
 ## Пароли
 
 - Пароль по умолчанию в конфиге не задаётся: при первом запуске сервер генерирует случайный пароль и один раз выводит его в консоль.
-- Новый пользователь (`registerUser`) и пользователь после сброса пароля (`setPassword`) получают `mustChangePassword: true`. Пока флаг стоит, `auth.checkMessageAccess` отклоняет все запросы, кроме auth (`logout`, `refresh`, `changePassword`), с кодом `MUST_CHANGE_PASSWORD`. Не обходи эту проверку.
-- Новый пароль должен отличаться от текущего (`SAME_PASSWORD`). Пароли хранятся только как bcrypt-хеши в зашифрованном `users.enc`.
+- Новый пользователь (`registerUser`) и пользователь после сброса пароля (`setPassword`) получают `mustChangePassword: true`; заданный администратором пароль запоминается как пароль по умолчанию (`defaultPassword`). Пока флаг стоит, `auth.checkMessageAccess` отклоняет все запросы, кроме auth (`logout`, `refresh`, `changePassword`, `profile`, `resetOwnPassword`), с кодом `MUST_CHANGE_PASSWORD`. Не обходи эту проверку.
+- Временный пароль можно оставить: `changePassword` с тем же паролем при `mustChangePassword` только снимает флаг. В остальных случаях новый пароль должен отличаться от текущего (`SAME_PASSWORD`). Минимальная длина — `AUTH_MIN_PASSWORD_LEN` (сообщается клиенту в `loginSuccess.passwordMinLength`).
+- `resetOwnPassword` возвращает пользователю пароль по умолчанию (`NO_DEFAULT_PASSWORD`, если его нет) и завершает все его сессии.
+- Пароли хранятся только как bcrypt-хеши в зашифрованном `users.enc`; хеширование и проверка — в отдельных потоках (`services/passwordHasher.js`).

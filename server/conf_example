@@ -1,7 +1,10 @@
 # Уровень логов: dev | info | warn | error | silent (production = info)
 LOG_LEVEL=dev
 NODERED_ENABLED=true
-MODBUS_ENABLED=true
+MODBUS_ENABLED=true                  # Modbus TCP (modbusMap.json)
+MODBUS_RTU_ENABLED=false             # Modbus RTU: Master/Slave по MODBUS_RTU_CONF (docs/modbus-rtu.md)
+NOTIFICATION_ENABLED=true            # уведомления по условиям (docs/notifications.md)
+SCENARIO_ENABLED=true                # движок сценариев (docs/scenarios.md)
 
 WSR_PORT_IN=9200
 WSD_PORT_IN=9202
@@ -21,10 +24,11 @@ AUTH_LOGIN_IP_MAX_ATTEMPTS=20
 AUTH_LOGIN_WINDOW_MS=900000
 AUTH_LOGIN_LOCK_MS=900000
 AUTH_TIMEOUT_MS=3600000               # 1 час; 0 — не рвать сессии
+PASSWORD_WORKERS=                     # потоков для проверки паролей: пусто — авто (1–2), 0 — в основном потоке
 
 # Первый пользователь создаётся при первом запуске, если нет USERS_FILE.
 # Пароль генерируется случайно и один раз выводится в консоль сервера;
-# при первом входе его нужно сменить. DEFAULT_USER_PASSWORD задавать не нужно.
+# при первом входе его нужно сменить или оставить. DEFAULT_USER_PASSWORD задавать не нужно.
 DEFAULT_USER_NAME='poddy'
 DEFAULT_USER_DID='poddy_base'
 # 3 — администратор: без него некому создавать пользователей
@@ -49,3 +53,14 @@ MODBUS_DEVICES='[{
     "unitId":1
     }]'
 MODBUS_MAP_FILE=./modbusMap.json
+
+# ── Modbus RTU (docs/modbus-rtu.md, modBus/MODBUS_README.md) ─────────────
+MODBUS_RTU_CONF=./modBus/modbusConf.json   # шаблон: modBus/modbusConf.example.json
+#MODBUS_ROLE=slave                   # переопределяет "role" из MODBUS_RTU_CONF: master | slave | both
+
+# ── Уведомления по условиям ─────────────────────────────────────────────
+NOTIFICATION_CHECK_INTERVAL_MS=10000 # как часто проверять условия (не чаще 1000)
+NOTIFICATION_MAX_ITEMS=200           # уведомлений на один dID
+
+# ── Сценарии ────────────────────────────────────────────────────────────
+SCENARIO_TICK_MS=5000                # такт движка: время суток, forSec, stale, задержки (не чаще 1000)

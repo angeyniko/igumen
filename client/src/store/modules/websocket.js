@@ -18,7 +18,9 @@ const AWAIT_MAP = {
   login:          { success: 'loginSuccess',          error: 'loginError' },
   resume:         { success: 'loginSuccess',          error: 'resumeError' },
   refresh:        { success: 'refreshSuccess',        error: 'refreshError' },
+  profile:        { success: 'profile',               error: 'profileError' },
   changePassword: { success: 'changePasswordSuccess', error: 'changePasswordError' },
+  resetOwnPassword: { success: 'resetOwnPasswordSuccess', error: 'resetOwnPasswordError' },
 };
 
 // Служебное состояние вне Vuex (не должно быть реактивным).
@@ -27,6 +29,8 @@ let connectPromise = null;      // защита от параллельных co
 let reconnectTimer = null;
 let hasConnectedBefore = false; // отличаем первое подключение от переподключения
 let listenersInstalled = false;
+// Восстановление сессии после последнего открытия сокета (ждёт main.js перед монтированием)
+let sessionReady = Promise.resolve(null);
 
 function makeError(message, code) {
   const err = new Error(message);
@@ -70,15 +74,21 @@ export default {
   state: () => ({
     socket: null,
     connected: false,        // реактивный флаг (readyState сам по себе не реактивен)
+    connectedAt: null,       // когда открыто текущее соединение (мс); null — нет связи
     reconnectAttempts: 0,
+    explicitDisconnect: false,
   }),
 
   mutations: {
     // markRaw: сокет не должен становиться реактивным прокси, иначе
     // сравнение state.socket === socket в onclose всегда ложно.
     SET_SOCKET(state, socket) { state.socket = socket ? markRaw(socket) : null; },
-    SET_CONNECTED(state, v) { state.connected = !!v; },
+    SET_CONNECTED(state, v) {
+      state.connected = !!v;
+      state.connectedAt = v ? Date.now() : null;
+    },
     SET_RECONNECT_ATTEMPTS(state, n) { state.reconnectAttempts = n; },
+    SET_EXPLICIT_DISCONNECT(state, v) { state.explicitDisconnect = v; },
   },
 
   actions: {
@@ -95,6 +105,7 @@ export default {
 
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
+      commit('SET_EXPLICIT_DISCONNECT', false);
       dispatch('installNetworkListeners');
 
       connectPromise = new Promise((resolve, reject) => {
@@ -129,11 +140,20 @@ export default {
           commit('SET_CONNECTED', true);
           commit('SET_RECONNECT_ATTEMPTS', 0);
 
+          // Сервер привязывает сессию к соединению: после ЛЮБОГО открытия сокета
+          // (первого, повторного, первого удачного после недоступности сервера при загрузке)
+          // её нужно восстановить по JWT. Раньше resume шёл только при переподключении и из
+          // main.js — если сервер был недоступен при загрузке, сессия не восстанавливалась,
+          // и через AUTH_TIMEOUT_MS сервер закрывал соединение с TIMEOUT.
+          sessionReady = dispatch('onConnected', { isReconnect }).catch((e) => {
+            logger.error('[WebSocket] - onopen - восстановление сессии:', e.message);
+            return null;
+          });
+
           if (!settled) {
             settled = true;
             resolve(socket);
           }
-          if (isReconnect) dispatch('onReconnected');
         };
 
         socket.onerror = (error) => {
@@ -165,7 +185,7 @@ export default {
     // Экспоненциальная задержка с джиттером, без «сдачи» после N попыток —
     // для панели управления важнее вернуть связь, чем остановиться.
     scheduleReconnect({ state, commit, dispatch }) {
-      if (reconnectTimer) return;
+      if (state.explicitDisconnect || reconnectTimer) return;
       const attempt = state.reconnectAttempts;
       const delay = Math.min(RECONNECT_BASE * 2 ** attempt, RECONNECT_MAX) + Math.random() * 500;
       commit('SET_RECONNECT_ATTEMPTS', attempt + 1);
@@ -183,7 +203,7 @@ export default {
       listenersInstalled = true;
 
       const retryNow = () => {
-        if (state.socket?.readyState === WebSocket.OPEN) return;
+        if (state.explicitDisconnect || state.socket?.readyState === WebSocket.OPEN) return;
         commit('SET_RECONNECT_ATTEMPTS', 0);
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
@@ -196,16 +216,59 @@ export default {
       });
     },
 
-    // После обрыва сервер «забыл» сессию — восстанавливаем по JWT
-    // и перезапрашиваем данные, которые могли измениться за время обрыва.
-    async onReconnected({ rootState, dispatch }) {
-      if (!rootState.auth?.token) return;
+    // Новое соединение не знает сессию — восстанавливаем её по JWT и подтягиваем данные:
+    // конфигурация ещё не загружена (например, сервер был недоступен при старте) → config/initialize,
+    // уже есть → перезапрос того, что могло измениться за время обрыва.
+    async onConnected({ rootState, rootGetters, dispatch }, { isReconnect = false } = {}) {
+      if (!rootState.auth?.token) return null;
       try {
         const user = await dispatch('auth/resume', null, { root: true });
-        if (user) await dispatch('config/refreshConfig', null, { root: true });
+        if (!user) {
+          if (!rootState.auth?.token) await dispatch('auth/redirectToLogin', null, { root: true });
+          return null;
+        }
+        // Временный пароль: сервер отклоняет запросы данных (MUST_CHANGE_PASSWORD).
+        // Данные загрузит App.vue, когда пароль будет сменён или оставлен.
+        if (rootGetters['auth/mustChangePassword']) return user;
+        const dID = rootGetters['dID'];
+        const hasConfig = !!dID && Object.keys(rootGetters['config/getConfig'](dID)).length > 0;
+        // Данные грузим в фоне: main.js ждёт только восстановления сессии, не конфигурацию
+        const loadData = hasConfig
+          ? dispatch('config/refreshConfig', null, { root: true })
+          // Идемпотентно: App.vue (watch isAuthenticated) делает то же при старте —
+          // запросы конфигурации объединяются, менеджер для того же dID не пересоздаётся
+          : dispatch('initializeSetpointsManager', null, { root: true })
+            .then(() => dispatch('config/initialize', null, { root: true }));
+        loadData.catch((e) => logger.error('[WebSocket] - onConnected - загрузка данных:', e.message));
+        // Режимы работы — для строки режимов на главном экране
+        Promise.resolve(dispatch('modes/request', null, { root: true }))
+          .catch((e) => logger.error('[WebSocket] - onConnected - режимы:', e.message));
+        // Свои названия параметров — накладываются на конфигурацию
+        Promise.resolve(dispatch('paramTitles/request', null, { root: true }))
+          .catch((e) => logger.error('[WebSocket] - onConnected - названия:', e.message));
+        logger.dev(`[WebSocket] - onConnected - сессия восстановлена (${isReconnect ? 'переподключение' : 'подключение'})`);
+        return user;
       } catch (e) {
-        logger.error('[WebSocket] onReconnected:', e.message);
+        logger.error('[WebSocket] - onConnected -', e.message);
+        return null;
       }
+    },
+
+    // Совместимость: прежнее имя действия
+    onReconnected({ dispatch }) {
+      return dispatch('onConnected', { isReconnect: true });
+    },
+
+    // Промис восстановления сессии после последнего открытия сокета
+    whenSessionReady() {
+      return sessionReady;
+    },
+
+    disconnect({ state, commit }) {
+      commit('SET_EXPLICIT_DISCONNECT', true);
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      state.socket?.close();
     },
 
     /**
@@ -278,11 +341,37 @@ export default {
 
       // 3) Обычные ответы
       try {
+        // Ошибки сервера (setpointError, modbusWriteError, configError, …): раньше терялись молча
+        if (type === 'error') {
+          await dispatch('config/handleServerError', response, { root: true });
+          return;
+        }
         if (type === 'response') {
-          await dispatch('config/handleConfigResponse', response, { root: true });
+          // notification / notificationStatus / notificationSuccess — notifications,
+          // scenarios / scenariosSuccess / scenarioLog — scenarios, modes / modesSuccess — modes,
+          // paramTitles / paramTitlesSuccess — paramTitles, остальное — config
+          const handled = await dispatch('notifications/handleResponse', response, { root: true })
+            || await dispatch('scenarios/handleResponse', response, { root: true })
+            || await dispatch('modes/handleResponse', response, { root: true })
+            || await dispatch('paramTitles/handleResponse', response, { root: true });
+          if (!handled) await dispatch('config/handleConfigResponse', response, { root: true });
         }
         if (type === 'post') {
           if (!response.payload || typeof response.payload !== 'object') return;
+          if (request === 'scenarioNotify') {
+            // Оповещение сценария (действие notify, выполняет сервер) → всплывающее сообщение
+            if (response.name === rootGetters['dID']) {
+              await dispatch('scenarios/handleNotify', response.payload, { root: true });
+            }
+            return;
+          }
+          if (request === 'notificationEvent') {
+            // Событие уведомления (ON) или сброс (OFF) → store/notifications.js
+            if (response.name === rootGetters['dID']) {
+              await dispatch('notifications/handleEvent', response.payload, { root: true });
+            }
+            return;
+          }
           if (response.name === rootGetters['dID']) {
             await dispatch(
               'config/handleValueUpdate',
@@ -300,5 +389,7 @@ export default {
 
   getters: {
     isConnected: (state) => state.connected,
+    connectedAt: (state) => state.connectedAt,
+    serverUrl: () => WS_URL,
   },
 };

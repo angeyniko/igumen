@@ -7,7 +7,8 @@ const localStorageMock = {
   clear:    jest.fn(),
   removeItem: jest.fn(),
 };
-global.localStorage = localStorageMock;
+// В jsdom window.localStorage нельзя заменить присваиванием — только через defineProperty
+Object.defineProperty(window, 'localStorage', { value: localStorageMock, configurable: true, writable: true });
 
 import { createRouter, createWebHistory } from 'vue-router';
 import { routesArray } from '@/router/routes';
@@ -25,20 +26,13 @@ describe('Router — конфигурация маршрутов', () => {
 
   test('содержит все ожидаемые именованные маршруты', () => {
     const names = router.getRoutes().map(r => r.name).filter(Boolean);
-    expect(names).toEqual(expect.arrayContaining([
-      'Home', 'DashboardSettings', 'Login', 'AppProfile', 'AccessDenied',
-    ]));
+    expect(names.sort()).toEqual(
+      ['AccessDenied', 'AppProfile', 'AppSettings', 'ChangePassword', 'DashboardSettings', 'Home', 'Login', 'Modes', 'ScenarioEditor', 'ScenarioNew', 'Scenarios'].sort(),
+    );
   });
 
-  // ── Проверка корневых маршрутов ──
-
-  test('корневой маршрут / ведёт к Home', () => {
+  test('корневой маршрут / ведёт к главному экрану (Home)', () => {
     expect(router.resolve('/').name).toBe('Home');
-  });
-
-  test('корневой маршрут требует авторизации уровня 1', () => {
-    const matched = router.resolve('/').matched;
-    expect(matched[0].meta).toMatchObject({ requiresAuth: true, requiredLevel: 1 });
   });
 
   test('маршрут /login является публичным', () => {
@@ -57,21 +51,57 @@ describe('Router — конфигурация маршрутов', () => {
 
   // ── Проверка meta-свойств ──
 
-  test.each([
-    { name: 'AppProfile',          requiredLevel: 2 },
-    { name: 'DashboardSettings',   requiredLevel: 2 },
-  ])('маршрут $name имеет requiresAuth и requiredLevel = $requiredLevel', ({ name, requiredLevel }) => {
-    const route = router.getRoutes().find(r => r.name === name);
-    expect(route).toBeDefined();
-    expect(route.meta.requiresAuth).toBe(true);
-    expect(route.meta.requiredLevel).toBe(requiredLevel);
+  test('главный экран (/) требует вход и уровень 1', () => {
+    const shell = routesArray.find(r => r.path === '/');
+    expect(shell.meta).toMatchObject({ requiresAuth: true, requiredLevel: 1 });
+    // и это действует на все дочерние страницы
+    expect(router.resolve('/').matched[0].meta).toMatchObject({ requiresAuth: true, requiredLevel: 1 });
   });
 
-  test('DashboardSettings передаёт settingsType в props', () => {
-    const route = router.resolve('/settings/schedules');
-    expect(route.name).toBe('DashboardSettings');
-    const props = route.matched[1].props.default(route);
-    expect(props).toEqual({ setting_Type: 'schedules' });
+  test.each([
+    { name: 'AppProfile',        path: '/profile',               requiredLevel: 1 },
+    { name: 'DashboardSettings', path: '/settings/schedules',    requiredLevel: 2 },
+    { name: 'AppSettings',       path: '/preferences',           requiredLevel: 1 },
+    { name: 'Scenarios',         path: '/scenarios',             requiredLevel: 2 },
+    { name: 'Modes',             path: '/modes',                 requiredLevel: 1 },
+    { name: 'ScenarioNew',       path: '/scenarios/new',         requiredLevel: 2 },
+    { name: 'ScenarioEditor',    path: '/scenarios/sc_1',        requiredLevel: 2 },
+    { name: 'ChangePassword',    path: '/change-password',       requiredLevel: 1 },
+  ])('маршрут $name ($path) требует вход и уровень $requiredLevel', ({ name, path, requiredLevel }) => {
+    const resolved = router.resolve(path);
+    expect(resolved.name).toBe(name);
+    expect(resolved.meta.requiresAuth).toBe(true);
+    expect(resolved.meta.requiredLevel).toBe(requiredLevel);
+  });
+
+  test('несуществующий путь перенаправляется на /', () => {
+    const fallback = router.getRoutes().find(r => r.path === '/:pathMatch(.*)*');
+    expect(fallback.redirect).toBe('/');
+  });
+
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ДОЧЕРНИЕ МАРШРУТЫ ГЛАВНОГО ЭКРАНА (MainView)
+// ─────────────────────────────────────────────────────────────────────────────
+describe('Главный экран — дочерние маршруты', () => {
+  const shell = () => routesArray.find(r => r.path === '/');
+
+  test('дочерние маршруты: Home, DashboardSettings, сценарии, режимы, профиль, AppSettings', () => {
+    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'Modes', 'ScenarioNew', 'ScenarioEditor', 'AppProfile', 'AppSettings']);
+  });
+
+  test('профиль и настройки — внутри основного каркаса, заголовок шапки из meta.title', () => {
+    const profile = shell().children.find(c => c.name === 'AppProfile');
+    expect(profile.path).toBe('profile');
+    expect(profile.meta).toMatchObject({ requiredLevel: 1, title: 'Профиль' });
+    const settings = shell().children.find(c => c.name === 'AppSettings');
+    expect(settings.meta).toMatchObject({ requiredLevel: 1, title: 'Настройки' });
+  });
+
+  test('DashboardSettings передаёт тип настроек из адреса в prop setting_Type', () => {
+    const settings = shell().children.find(c => c.name === 'DashboardSettings');
+    expect(settings.props({ params: { settingsType: 'schedules' } })).toEqual({ setting_Type: 'schedules' });
   });
 });
 
@@ -98,6 +128,27 @@ describe('navigationGuard', () => {
   function makeTo(path, meta = {}) {
     return { path, fullPath: path, matched: [{ meta }] };
   }
+
+  // ── Временный пароль ──
+  test('временный пароль: любой маршрут → /change-password, адрес запоминается', () => {
+    const guard = makeGuard({ isAuthenticated: true, level: 3, mustChangePassword: true });
+    const next = jest.fn();
+    guard({ ...makeTo('/scenarios', { requiresAuth: true, requiredLevel: 2 }), name: 'Scenarios' }, {}, next);
+    expect(next).toHaveBeenCalledWith('/change-password');
+    expect(localStorageMock.setItem).toHaveBeenCalledWith('redirectPath', '/scenarios');
+  });
+
+  test('временный пароль: сама страница смены пароля открывается; без флага — обычный доступ', () => {
+    const forced = makeGuard({ isAuthenticated: true, level: 1, mustChangePassword: true });
+    const next = jest.fn();
+    forced({ ...makeTo('/change-password', { requiresAuth: true, requiredLevel: 1 }), name: 'ChangePassword' }, {}, next);
+    expect(next).toHaveBeenCalledWith();
+    jest.resetModules();
+    const normal = makeGuard({ isAuthenticated: true, level: 1 });
+    const next2 = jest.fn();
+    normal({ ...makeTo('/profile', { requiresAuth: true, requiredLevel: 1 }), name: 'AppProfile' }, {}, next2);
+    expect(next2).toHaveBeenCalledWith();
+  });
 
   // ── Публичные маршруты ──
 
@@ -129,27 +180,8 @@ describe('navigationGuard', () => {
   test('сохраняет redirectPath в localStorage при редиректе на /login', () => {
     const guard = makeGuard({ isAuthenticated: false, level: 0 });
     const next  = jest.fn();
-    const spy = jest.spyOn(Storage.prototype, 'setItem');
-    guard(makeTo('/dashboard', { requiresAuth: true }), {}, next);
-    expect(spy).toHaveBeenCalledWith('redirectPath', '/dashboard');
-    spy.mockRestore();
-  });
-
-  // ── Обязательная смена временного пароля ──
-
-  test('перенаправляет на /change-password, пока не сменён временный пароль', () => {
-    const guard = makeGuard({ isAuthenticated: true, level: 3, mustChangePassword: true });
-    const next  = jest.fn();
-    guard(makeTo('/', { requiresAuth: true, requiredLevel: 1 }), {}, next);
-    expect(next).toHaveBeenCalledWith('/change-password');
-  });
-
-  test('пропускает на страницу смены пароля при mustChangePassword', () => {
-    const guard = makeGuard({ isAuthenticated: true, level: 1, mustChangePassword: true });
-    const next  = jest.fn();
-    const to = { ...makeTo('/change-password', { requiresAuth: true, requiredLevel: 1 }), name: 'ChangePassword' };
-    guard(to, {}, next);
-    expect(next).toHaveBeenCalledWith();
+    guard(makeTo('/preferences', { requiresAuth: true }), {}, next);
+    expect(localStorageMock.setItem).toHaveBeenCalledWith('redirectPath', '/preferences');
   });
 
   // ── Редирект на /access-denied ──
@@ -157,7 +189,7 @@ describe('navigationGuard', () => {
   test('перенаправляет на /access-denied если level ниже requiredLevel', () => {
     const guard = makeGuard({ isAuthenticated: true, level: 1 });
     const next  = jest.fn();
-    guard(makeTo('/users', { requiresAuth: true, requiredLevel: 3 }), {}, next);
+    guard(makeTo('/settings/statistics', { requiresAuth: true, requiredLevel: 3 }), {}, next);
     expect(next).toHaveBeenCalledWith('/access-denied');
   });
 
@@ -174,7 +206,7 @@ describe('navigationGuard', () => {
   test('пропускает: level равен requiredLevel (граница)', () => {
     const guard = makeGuard({ isAuthenticated: true, level: 3 });
     const next  = jest.fn();
-    guard(makeTo('/users', { requiresAuth: true, requiredLevel: 3 }), {}, next);
+    guard(makeTo('/settings/statistics', { requiresAuth: true, requiredLevel: 3 }), {}, next);
     expect(next).toHaveBeenCalledWith();
     // localStorage НЕ должен обновляться
     expect(localStorageMock.setItem).not.toHaveBeenCalled();
@@ -197,9 +229,9 @@ describe('navigationGuard', () => {
 
   // ── Вложенные matched записи ──
 
-  test('проверяет requiresAuth в любом элементе matched (вложенный маршрут)', () => {
-    // DashboardSettings: matched содержит и родительский / (level 1),
-    // и дочерний settings (level 2)
+  test('вложенный маршрут: требуется максимальный уровень из всех matched', () => {
+    // DashboardSettings: matched содержит родителя / (level 1) и дочерний settings (level 2).
+    // Пользователь уровня 1 не должен попасть на страницу уровня 2 через вложенность.
     const guard = makeGuard({ isAuthenticated: true, level: 1 });
     const next  = jest.fn();
     const to = {
@@ -211,7 +243,33 @@ describe('navigationGuard', () => {
       ],
     };
     guard(to, {}, next);
-    // Требуемый уровень — максимум по всем matched, поэтому level 1 недостаточно
     expect(next).toHaveBeenCalledWith('/access-denied');
+  });
+
+  test('вложенный маршрут: уровня 2 достаточно', () => {
+    const guard = makeGuard({ isAuthenticated: true, level: 2 });
+    const next  = jest.fn();
+    guard({
+      path: '/settings/schedules', fullPath: '/settings/schedules',
+      matched: [{ meta: { requiresAuth: true, requiredLevel: 1 } }, { meta: { requiresAuth: true, requiredLevel: 2 } }],
+    }, {}, next);
+    expect(next).toHaveBeenCalledWith();
+  });
+
+  test('вошедшего пользователя со страницы входа отправляет на /', () => {
+    const guard = makeGuard({ isAuthenticated: true, level: 1 });
+    const next  = jest.fn();
+    guard({ name: 'Login', path: '/login', fullPath: '/login', matched: [{ meta: { public: true } }] }, {}, next);
+    expect(next).toHaveBeenCalledWith('/');
+  });
+});
+
+describe('маршруты сценариев', () => {
+  const child = (name) => routesArray.find((r) => r.path === '/').children.find((c) => c.name === name);
+  test('props: шаблон из query, id из пути; заголовок шапки — «Сценарии»', () => {
+    expect(child('ScenarioNew').props({ query: { template: 'thermostat' } })).toEqual({ template: 'thermostat' });
+    expect(child('ScenarioNew').props({ query: {} })).toEqual({ template: 'empty' });
+    expect(child('ScenarioEditor').props({ params: { id: 'sc_1' } })).toEqual({ scenarioId: 'sc_1' });
+    expect(child('Scenarios').meta.title).toBe('Сценарии');
   });
 });

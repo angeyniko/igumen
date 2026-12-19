@@ -57,6 +57,8 @@ export default {
     mustChangePassword: false,
     error: null,
     expiresAt: null,
+    serverVersion: null,  // версия сервера из loginSuccess (экран «Настройки»)
+    passwordMinLength: 8, // минимальная длина пароля из loginSuccess (AUTH_MIN_PASSWORD_LEN сервера)
   }),
 
   mutations: {
@@ -86,6 +88,10 @@ export default {
       state.status = token ? 'success' : '';
       state.mustChangePassword = !!mustChangePassword;
       state.expiresAt = token ? getTokenExpiry(token) : null;
+    },
+    SET_SERVER_INFO(state, { serverVersion, passwordMinLength } = {}) {
+      state.serverVersion = typeof serverVersion === 'string' && serverVersion ? serverVersion : null;
+      if (Number.isInteger(passwordMinLength) && passwordMinLength > 0) state.passwordMinLength = passwordMinLength;
     },
     LOGOUT(state) {
       state.status = '';
@@ -135,6 +141,7 @@ export default {
       commit('AUTH_SUCCESS', {
         token, user: userData, dID, level: userlevel, mustChangePassword,
       });
+      commit('SET_SERVER_INFO', payload);
       dispatch('scheduleRefresh');
       return userData;
     },
@@ -168,6 +175,14 @@ export default {
         await dispatch('clearSession');
         return null;
       }
+    },
+
+    // ── Профиль текущей учётной записи (имя, email, объект, последний вход) ──
+    async fetchProfile({ dispatch }) {
+      const response = await dispatch('websocket/send', {
+        type: 'auth', request: 'profile', name: '', payload: {},
+      }, { root: true });
+      return response?.payload?.profile || null;
     },
 
     // ── Продление JWT ───────────────────────────────────────────────
@@ -252,6 +267,15 @@ export default {
     },
 
     // ── Выход ───────────────────────────────────────────────────────
+    // Сброс своего пароля к паролю по умолчанию: сервер завершает все сессии пользователя,
+    // здесь — выход; войти заново — с паролем по умолчанию, затем задать свой (/change-password)
+    async resetOwnPassword({ dispatch }) {
+      await dispatch('websocket/send', {
+        type: 'auth', request: 'resetOwnPassword', name: '', payload: {},
+      }, { root: true });
+      await dispatch('clearSession');
+    },
+
     async logout({ dispatch, state }) {
       if (state.token) {
         // Не блокируем интерфейс, если сервер недоступен: максимум 2 c
@@ -280,10 +304,35 @@ export default {
       // Данные предыдущего пользователя не должны остаться в памяти
       commit('RESET_SESSION_DATA', null, { root: true });
       commit('config/RESET', null, { root: true });
+      commit('notifications/RESET', null, { root: true });
+      commit('scenarios/RESET', null, { root: true });
+      commit('modes/RESET', null, { root: true });
+      commit('paramTitles/RESET', null, { root: true });
       dispatch('dropdown/hide', null, { root: true });
     },
 
+    // Сессия окончательно потеряна: очистка, сообщение и переход на /login
+    async redirectToLogin({ dispatch }) {
+      await dispatch('clearSession');
+      dispatch('popup/show', {
+        message: 'Сессия истекла. Войдите снова.',
+        type: 'warning',
+        duration: 2500,
+      }, { root: true });
+
+      // SPA-навигация вместо window.location: учитывает base '/app/'
+      // и не перезагружает страницу.
+      const { default: router } = await import('@/router/routes.js');
+      if (router.currentRoute.value.name !== 'Login') {
+        router.push('/login');
+      }
+    },
+
     // ── Обработка accessError, прилетевшего в WS ────────────────────
+    // Сервер держит сессию, пока открыто соединение. NO_SESSION значит «это соединение
+    // не вошло», а не «токен недействителен» — сначала пробуем resume, выходим только если
+    // сервер отверг токен. TIMEOUT (сессия истекла по бездействию) и TOKEN_REVOKED — выход
+    // сразу: resume по тому же токену обошёл бы таймаут бездействия.
     async handleAccessError({ state, dispatch }, payload) {
       const code = payload?.code;
       logger.warn('[auth] - accessError:', payload);
@@ -291,20 +340,17 @@ export default {
       if (SESSION_ERROR_CODES.includes(code)) {
         if (!state.token) return; // уже вышли — повторный попап не нужен
 
-        await dispatch('clearSession');
-        dispatch('popup/show', {
-          message: 'Сессия истекла. Войдите снова.',
-          type: 'warning',
-          duration: 2500,
-        }, { root: true });
-
-        // SPA-навигация вместо window.location: учитывает base '/app/'
-        // и не перезагружает страницу.
-        const { default: router } = await import('@/router/routes.js');
-        if (router.currentRoute.value.name !== 'Login') {
-          router.push('/login');
+        if (code === 'NO_SESSION') {
+          // resume сам разлогинит при отказе сервера; при обрыве связи токен сохранится,
+          // а сессию восстановит websocket/onConnected после переподключения
+          const user = await dispatch('resume');
+          // запрос, отклонённый с NO_SESSION, потерян — перезапрашиваем данные
+          if (user) await dispatch('config/refreshConfig', null, { root: true });
+          if (state.token) return;
         }
+        await dispatch('redirectToLogin');
       } else if (code === 'MUST_CHANGE_PASSWORD') {
+        // Временный пароль: данные недоступны, пока пароль не сменён (или не оставлен)
         const { default: router } = await import('@/router/routes.js');
         if (router.currentRoute.value.name !== 'ChangePassword') {
           router.push('/change-password');
@@ -322,5 +368,8 @@ export default {
   getters: {
     isAuthenticated: (state) => !!state.token,
     mustChangePassword: (state) => state.mustChangePassword,
+    tokenExpiresAt: (state) => state.expiresAt,
+    serverVersion: (state) => state.serverVersion,
+    passwordMinLength: (state) => state.passwordMinLength,
   },
 };

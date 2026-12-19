@@ -1,24 +1,25 @@
 // services/userStore.js
 // Зашифрованное файловое хранилище пользователей (AES-256-GCM).
-// Формат файла НЕ изменён: [iv(12)] [tag(16)] [ciphertext] — существующий
-// data/users.enc читается как есть. Новые поля (tokenVersion, mustChangePassword)
-// появляются у пользователей по мере изменения; их отсутствие трактуется как 0/false.
+// Формат файла: [iv(12)] [tag(16)] [ciphertext]. Структура JSON внутри версионируется (data.version);
+// записи старых версий автоматически дополняются недостающими полями при загрузке (migrate).
 //
-// Что изменилось по сравнению со старой версией:
-//   • dotenv загружается ДО чтения env (через authConfig);
-//   • все изменения идут через очередь (mutex) и пишутся атомарно,
-//     кэш обновляется только после успешной записи;
-//   • валидация username / пароля / уровня / dID;
-//   • регистрация не возвращает хеш пароля;
-//   • вход не раскрывает, существует ли пользователь (dummy-сравнение bcrypt);
-//   • changePassword / setPassword / bumpTokenVersion (отзыв токенов).
+// Модель пользователя:
+//   id, uid (UUID), username, password (bcrypt), email, displayName,
+//   permissionLevel (1..3), dID, dataSourceName,
+//   disabled, tokenVersion, mustChangePassword,
+//   defaultPassword — пароль, заданный администратором (bcrypt); сброс своего пароля возвращает к нему,
+//   createdAt, updatedAt, lastLoginAt.
+// Поля telegram и notify записей, созданных до версии 3, удаляются при загрузке (migrate).
+//
+// Все изменения идут через очередь (mutex) и пишутся атомарно, кэш обновляется после записи.
 'use strict';
 
 const cfg = require('./authConfig');
 const fs = require('fs').promises;
+const fsSync = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const bcrypt = require('bcryptjs');
+const passwords = require('./passwordHasher'); // bcryptjs в отдельном потоке
 const logger = require('./logger.js');
 
 const env = process.env;
@@ -26,23 +27,24 @@ const USERS_FILE = env.USERS_FILE || './data/users.enc';
 const KEY_FILE = env.AUTH_KEY_FILE || './data/auth.key';
 const DEFAULT_DID = env.DEFAULT_USER_DID || 'poddy_base';
 const DEFAULT_NAME = env.DEFAULT_USER_NAME || 'poddy';
-const DEFAULT_LEVEL = parseInt(env.DEFAULT_USER_LEVEL, 10) || 3;
+const DEFAULT_LEVEL = Math.min(Math.max(parseInt(env.DEFAULT_USER_LEVEL, 10) || 3, 1), cfg.MAX_LEVEL);
 const DEFAULT_SOURCE = env.DEFAULT_USER_SOURCE || 'PoddyBase';
 
+const SCHEMA_VERSION = 3;
 const USERNAME_RE = /^[\p{L}\p{N}_.-]{3,32}$/u;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ADMIN_LEVEL = cfg.ADMIN_LEVEL; // администратор (правило «последнего администратора»)
 
 let cache = null;
 let masterKey = null;
 let loading = null;
 
-// ── ошибки с кодом ──────────────────────────────────────────────────────
 function authError(code, message) {
   const e = new Error(message);
   e.code = code;
   return e;
 }
 
-// ── очередь записи ──────────────────────────────────────────────────────
 let chain = Promise.resolve();
 function withLock(fn) {
   const run = chain.then(fn);
@@ -69,6 +71,11 @@ async function loadOrCreateKey() {
     masterKey = k;
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
+    // Пользователи уже есть — новый ключ сделал бы их нерасшифровываемыми навсегда
+    if (fsSync.existsSync(USERS_FILE)) {
+      throw new Error(`нет ключа ${KEY_FILE}, а файл пользователей ${USERS_FILE} есть — восстановите ключ из резервной копии ` +
+        `или переименуйте ${USERS_FILE}, чтобы начать с пользователя по умолчанию`);
+    }
     masterKey = crypto.randomBytes(32);
     await fs.writeFile(KEY_FILE, masterKey.toString('hex'), { mode: 0o600 });
     logger.logInfoMessage(`[userStore] - сгенерирован новый ключ ${KEY_FILE}`);
@@ -93,36 +100,126 @@ async function writeEncrypted(data) {
 async function readEncrypted() {
   const key = await loadOrCreateKey();
   const raw = await fs.readFile(USERS_FILE);
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12));
-  decipher.setAuthTag(raw.subarray(12, 28));
-  const plain = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]);
+  let plain;
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    plain = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]);
+  } catch {
+    throw new Error(`${USERS_FILE} не расшифровывается ключом ${env.AUTH_MASTER_KEY ? 'AUTH_MASTER_KEY' : KEY_FILE}: ` +
+      'ключ от другой установки или файл повреждён — верните пару users.enc + auth.key из одной резервной копии');
+  }
   return JSON.parse(plain.toString('utf8'));
+}
+
+// ── модель и миграция ───────────────────────────────────────────────────
+const nowIso = () => new Date().toISOString();
+
+function fillMissing(target, defaults) {
+  let changed = false;
+  for (const [k, v] of Object.entries(defaults)) {
+    if (target[k] === undefined) {
+      target[k] = v;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function normalizeUser(u) {
+  let changed = fillMissing(u, {
+    uid: crypto.randomUUID(),
+    email: null,
+    displayName: null,
+    disabled: false,
+    tokenVersion: 0,
+    mustChangePassword: false,
+    createdAt: nowIso(),
+    lastLoginAt: null,
+  });
+  if (u.updatedAt === undefined) {
+    u.updatedAt = u.createdAt;
+    changed = true;
+  }
+  // Пароль по умолчанию у старых записей: если пользователь свой пароль ещё не задавал
+  // (mustChangePassword) — текущий и есть заданный администратором; иначе неизвестен (null)
+  if (u.defaultPassword === undefined) {
+    u.defaultPassword = u.mustChangePassword ? u.password : null;
+    changed = true;
+  }
+  // Telegram и оповещения в этом проекте не используются
+  for (const k of ['telegram', 'notify']) {
+    if (u[k] !== undefined) {
+      delete u[k];
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function migrate(data) {
+  let changed = false;
+  if (!Array.isArray(data.users)) {
+    data.users = [];
+    changed = true;
+  }
+  if (!Array.isArray(data.datasources)) {
+    data.datasources = [];
+    changed = true;
+  }
+  for (const u of data.users) {
+    if (normalizeUser(u)) changed = true;
+  }
+  if (data.version !== SCHEMA_VERSION) {
+    data.version = SCHEMA_VERSION;
+    changed = true;
+  }
+  return changed;
+}
+
+function newUserRecord({ id, username, hash, level, did, source, email, displayName, mustChangePassword }) {
+  const t = nowIso();
+  return {
+    id,
+    uid: crypto.randomUUID(),
+    username,
+    password: hash,
+    defaultPassword: hash, // пароль, заданный администратором; сброс возвращает к нему (resetPassword)
+    email: email || null,
+    displayName: displayName || null,
+    permissionLevel: level,
+    dID: did,
+    dataSourceName: source,
+    disabled: false,
+    tokenVersion: 0,
+    mustChangePassword: Boolean(mustChangePassword),
+    createdAt: t,
+    updatedAt: t,
+    lastLoginAt: null,
+  };
 }
 
 // ── первичное наполнение ────────────────────────────────────────────────
 async function bootstrap() {
   let pass = env.DEFAULT_USER_PASSWORD;
   if (!pass) {
-    pass = crypto.randomBytes(9).toString('base64url'); // 12 символов
-    // Единственное место, где пароль выводится: админ должен его увидеть.
+    pass = crypto.randomBytes(9).toString('base64url');
     process.stderr.write(
       `\n[userStore] Создан пользователь "${DEFAULT_NAME}". Временный пароль: ${pass}\n` +
-      `[userStore] Смените его сразу после входа.\n\n`
+      '[userStore] Смените его сразу после входа.\n\n'
     );
   }
   return {
-    users: [{
+    version: SCHEMA_VERSION,
+    users: [newUserRecord({
       id: 1,
       username: DEFAULT_NAME,
-      password: await bcrypt.hash(pass, cfg.BCRYPT_ROUNDS),
-      email: null,
-      permissionLevel: DEFAULT_LEVEL,
-      dID: DEFAULT_DID,
-      dataSourceName: DEFAULT_SOURCE,
-      tokenVersion: 0,
+      hash: await passwords.hash(pass, cfg.BCRYPT_ROUNDS),
+      level: DEFAULT_LEVEL,
+      did: DEFAULT_DID,
+      source: DEFAULT_SOURCE,
       mustChangePassword: true,
-      createdAt: new Date().toISOString(),
-    }],
+    })],
     datasources: [{ id: 1, did: DEFAULT_DID, name: DEFAULT_SOURCE }],
   };
 }
@@ -130,6 +227,10 @@ async function bootstrap() {
 async function doLoad() {
   try {
     cache = await readEncrypted();
+    if (migrate(cache)) {
+      await writeEncrypted(cache);
+      logger.logInfoMessage(`[userStore] - данные пользователей обновлены до версии ${SCHEMA_VERSION}`);
+    }
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
     const fresh = await bootstrap();
@@ -145,7 +246,6 @@ async function loadUsers() {
   return loading;
 }
 
-// Безопасное изменение: работаем с копией, кэш заменяем только после записи.
 function mutate(fn) {
   return withLock(async () => {
     const current = await loadUsers();
@@ -159,20 +259,13 @@ function mutate(fn) {
 
 // ── утилиты ─────────────────────────────────────────────────────────────
 const norm = (s) => String(s || '').trim().toLowerCase();
+const clone = (o) => JSON.parse(JSON.stringify(o));
 
-/**
- * Из username делает валидный dID.
- *   angey_bmax  → angey_bmax_base
- *   john.doe    → john_doe_base
- *   Ivan-2024   → ivan-2024_base
- * Точки и любые недопустимые символы заменяются на `_`, регистр — в нижний,
- * в конце добавляется суффикс `_base`. Результат гарантированно проходит DID_RE.
- */
 function deriveDID(username) {
   const base = String(username || '')
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, '_'); // всё, что не буква/цифра/_/- → '_'
+    .replace(/[^a-z0-9_-]/g, '_');
   return `${base}_base`;
 }
 
@@ -180,12 +273,18 @@ function toPublic(u) {
   if (!u) return null;
   return {
     id: u.id,
+    uid: u.uid,
     username: u.username,
+    displayName: u.displayName || null,
+    email: u.email || null,
     permissionLevel: u.permissionLevel,
     dID: u.dID,
     dataSourceName: u.dataSourceName,
-    mustChangePassword: !!u.mustChangePassword,
+    disabled: Boolean(u.disabled),
+    mustChangePassword: Boolean(u.mustChangePassword),
+    hasDefaultPassword: Boolean(u.defaultPassword),
     createdAt: u.createdAt,
+    lastLoginAt: u.lastLoginAt || null,
   };
 }
 
@@ -198,6 +297,59 @@ function checkPasswordPolicy(p) {
   }
 }
 
+function parseLevel(level) {
+  const lvl = parseInt(level, 10);
+  if (!(lvl >= 1 && lvl <= cfg.MAX_LEVEL)) {
+    throw authError('BAD_LEVEL', `Уровень доступа должен быть от 1 до ${cfg.MAX_LEVEL}`);
+  }
+  return lvl;
+}
+
+function parseEmail(email) {
+  if (email === null || email === undefined || email === '') return null;
+  const e = String(email).trim();
+  if (e.length > 254 || !EMAIL_RE.test(e)) throw authError('BAD_EMAIL', 'Некорректный email');
+  return e;
+}
+
+function parseDisplayName(name) {
+  if (name === null || name === undefined || name === '') return null;
+  const n = String(name).trim();
+  if (n.length > 64) throw authError('BAD_NAME', 'Отображаемое имя не длиннее 64 символов');
+  return n || null;
+}
+
+function applyProfile(u, patch) {
+  if (patch.email !== undefined) u.email = parseEmail(patch.email);
+  if (patch.displayName !== undefined) u.displayName = parseDisplayName(patch.displayName);
+}
+
+const hasAdmin = (data) => data.users.some((u) => u.permissionLevel >= ADMIN_LEVEL && !u.disabled);
+
+function findIn(data, username) {
+  const u = data.users.find((x) => norm(x.username) === norm(username));
+  if (!u) throw authError('NO_USER', 'Пользователь не найден');
+  return u;
+}
+
+function nextId(list) {
+  return list.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
+}
+
+function ensureDataSource(data, did, name) {
+  if (!data.datasources.some((d) => d.did === did)) {
+    data.datasources.push({ id: nextId(data.datasources), did, name });
+  }
+}
+
+function assignDID(data, u, did, name) {
+  u.dID = did;
+  u.dataSourceName = name;
+  u.tokenVersion = (u.tokenVersion || 0) + 1;
+  u.updatedAt = nowIso();
+  ensureDataSource(data, did, name);
+}
+
 // ── чтение ──────────────────────────────────────────────────────────────
 async function findUser(username) {
   const { users } = await loadUsers();
@@ -207,178 +359,206 @@ async function findUser(username) {
 
 let dummyHash = null;
 async function getDummyHash() {
-  if (!dummyHash) dummyHash = await bcrypt.hash(crypto.randomBytes(8).toString('hex'), cfg.BCRYPT_ROUNDS);
+  if (!dummyHash) dummyHash = await passwords.hash(crypto.randomBytes(8).toString('hex'), cfg.BCRYPT_ROUNDS);
   return dummyHash;
 }
 
-// Возвращает пользователя или null. Время ответа не зависит от существования логина.
 async function verifyCredentials(username, password) {
   const user = await findUser(username);
-  const ok = await bcrypt.compare(String(password), user ? user.password : await getDummyHash());
+  const ok = await passwords.compare(String(password), user ? user.password : await getDummyHash());
   return user && ok ? user : null;
 }
 
 // ── запись ──────────────────────────────────────────────────────────────
-// Сигнатура: registerUser(username, password, level, dID?, sourceName?, options?)
-// Если dID не передан — выводится из username как "<username>_base".
-// Пароль, заданный администратором, считается временным: по умолчанию
-// пользователь обязан сменить его при первом входе (options.mustChangePassword).
-async function registerUser(username, password, level, dID, sourceName, { mustChangePassword = true } = {}) {
+// registerUser(username, password, level, dID?, sourceName?, extra?)
+// extra: { email, displayName, mustChangePassword }
+// Пароль, заданный администратором, временный: по умолчанию пользователь сменит его при первом
+// входе (или оставит — см. changePassword).
+async function registerUser(username, password, level, dID, sourceName, extra = {}) {
   username = String(username || '').trim();
-  const lvl = parseInt(level, 10);
-
   if (!USERNAME_RE.test(username)) throw authError('BAD_USERNAME', 'Имя: 3–32 символа (буквы, цифры, _ . -)');
   checkPasswordPolicy(password);
-  if (![1, 2, 3].includes(lvl)) throw authError('BAD_LEVEL', 'Уровень доступа должен быть 1, 2 или 3');
+  const lvl = parseLevel(level);
 
-  // Если dID не передан явно — выводим из username
   const finalDID = dID ? String(dID).trim() : deriveDID(username);
-  if (!cfg.isValidDID(finalDID)) {
-    throw authError('BAD_DID', 'Недопустимый dID (латиница, цифры, _ и -)');
-  }
+  if (!cfg.isValidDID(finalDID)) throw authError('BAD_DID', 'Недопустимый dID (латиница, цифры, _ и -)');
   const finalSource = sourceName || finalDID;
 
-  const hash = await bcrypt.hash(password, cfg.BCRYPT_ROUNDS);
+  const email = parseEmail(extra.email);
+  const displayName = parseDisplayName(extra.displayName);
+  const hash = await passwords.hash(password, cfg.BCRYPT_ROUNDS);
 
   return mutate((data) => {
     if (data.users.some((u) => norm(u.username) === norm(username))) {
       throw authError('USER_EXISTS', 'Пользователь уже существует');
     }
-    const user = {
-      id: data.users.reduce((m, u) => Math.max(m, u.id || 0), 0) + 1,
+    // Объект уже есть — у пользователя его название, а не то, что пришло в запросе
+    const existing = data.datasources.find((d) => d.did === finalDID);
+    const user = newUserRecord({
+      id: nextId(data.users),
       username,
-      password: hash,
-      email: null,
-      permissionLevel: lvl,
-      dID: finalDID,
-      dataSourceName: finalSource,
-      tokenVersion: 0,
-      mustChangePassword: !!mustChangePassword,
-      createdAt: new Date().toISOString(),
-    };
+      hash,
+      level: lvl,
+      did: finalDID,
+      source: existing?.name || finalSource,
+      email,
+      displayName,
+      mustChangePassword: extra.mustChangePassword ?? true,
+    });
     data.users.push(user);
-    if (!data.datasources.some((d) => d.did === finalDID)) {
-      data.datasources.push({
-        id: data.datasources.reduce((m, d) => Math.max(m, d.id || 0), 0) + 1,
-        did: finalDID,
-        name: finalSource,
-      });
-    }
+    ensureDataSource(data, finalDID, finalSource);
     return { user: toPublic(user), userCreated: true };
   });
 }
 
-// Смена пароля самим пользователем. Возвращает обновлённого пользователя (внутренний объект).
+// Смена своего пароля. Временный пароль (mustChangePassword) можно оставить тем же — пометка
+// «временный» снимается; при смене по желанию новый пароль обязан отличаться от текущего.
 async function changePassword(username, oldPassword, newPassword) {
   const current = await verifyCredentials(username, oldPassword);
   if (!current) throw authError('BAD_PASSWORD', 'Текущий пароль неверен');
   checkPasswordPolicy(newPassword);
-  if (newPassword === oldPassword) {
+  if (newPassword === oldPassword && !current.mustChangePassword) {
     throw authError('SAME_PASSWORD', 'Новый пароль должен отличаться от текущего');
   }
-  const hash = await bcrypt.hash(newPassword, cfg.BCRYPT_ROUNDS);
+  const hash = await passwords.hash(newPassword, cfg.BCRYPT_ROUNDS);
   return mutate((data) => {
     const u = data.users.find((x) => x.id === current.id);
     u.password = hash;
-    u.tokenVersion = (u.tokenVersion || 0) + 1; // все прежние токены становятся недействительными
+    u.tokenVersion = (u.tokenVersion || 0) + 1;
     u.mustChangePassword = false;
-    return JSON.parse(JSON.stringify(u));
+    u.updatedAt = nowIso();
+    return clone(u);
   });
 }
 
-// Смена источника данных (dID) существующего пользователя.
-// Используется, например, чтобы отвязать пользователя от чужого dID.
-// Возвращает публичный объект пользователя.
 async function changeUserDID(username, newDID, sourceName) {
   const did = String(newDID || '').trim();
   if (!cfg.isValidDID(did)) throw authError('BAD_DID', 'Недопустимый dID (латиница, цифры, _ и -)');
   const src = sourceName || did;
 
   return mutate((data) => {
-    const u = data.users.find((x) => norm(x.username) === norm(username));
-    if (!u) throw authError('NO_USER', 'Пользователь не найден');
-
-    // Если пользователь уже был привязан к этому dID — просто обновим имя источника
-    u.dID = did;
-    u.dataSourceName = src;
-    // Отзываем все прежние JWT: у пользователя меняется контекст доступа
-    u.tokenVersion = (u.tokenVersion || 0) + 1;
-
-    if (!data.datasources.some((d) => d.did === did)) {
-      data.datasources.push({
-        id: data.datasources.reduce((m, d) => Math.max(m, d.id || 0), 0) + 1,
-        did,
-        name: src,
-      });
-    }
+    const u = findIn(data, username);
+    assignDID(data, u, did, src);
     return toPublic(u);
   });
 }
 
-// Сброс пароля администратором (используется scripts/authAdmin.js).
-// Новый пароль временный: при следующем входе его нужно сменить.
-async function setPassword(username, newPassword) {
+// Пароль задаёт администратор (authAdmin setPassword): он же становится паролем по умолчанию
+// и временным — при входе пользователь сменит или оставит его. Свой пароль пользователь меняет
+// через changePassword — пароль по умолчанию при этом не трогается.
+async function setPassword(username, newPassword, { mustChange = true } = {}) {
   checkPasswordPolicy(newPassword);
-  const hash = await bcrypt.hash(newPassword, cfg.BCRYPT_ROUNDS);
+  const hash = await passwords.hash(newPassword, cfg.BCRYPT_ROUNDS);
   return mutate((data) => {
-    const u = data.users.find((x) => norm(x.username) === norm(username));
-    if (!u) throw authError('NO_USER', 'Пользователь не найден');
+    const u = findIn(data, username);
     u.password = hash;
+    u.defaultPassword = hash;
     u.tokenVersion = (u.tokenVersion || 0) + 1;
-    u.mustChangePassword = true;
+    if (mustChange) u.mustChangePassword = true;
+    u.updatedAt = nowIso();
     return toPublic(u);
   });
 }
 
-// «Выйти на всех устройствах».
+// Сброс пароля: пароль, заданный пользователем, удаляется — остаётся пароль по умолчанию
+// (заданный администратором). При следующем входе приложение попросит задать свой
+// (mustChangePassword); все сессии пользователя отзываются (tokenVersion++).
+async function resetPassword(username) {
+  return mutate((data) => {
+    const u = findIn(data, username);
+    if (!u.defaultPassword) {
+      throw authError('NO_DEFAULT_PASSWORD',
+        `У пользователя "${u.username}" нет пароля по умолчанию — задайте новый: ` +
+        `authAdmin setPassword ${u.username} <пароль>`);
+    }
+    u.password = u.defaultPassword;
+    u.mustChangePassword = true;
+    u.tokenVersion = (u.tokenVersion || 0) + 1;
+    u.updatedAt = nowIso();
+    return toPublic(u);
+  });
+}
+
 async function bumpTokenVersion(username) {
   return mutate((data) => {
-    const u = data.users.find((x) => norm(x.username) === norm(username));
-    if (!u) throw authError('NO_USER', 'Пользователь не найден');
+    const u = findIn(data, username);
     u.tokenVersion = (u.tokenVersion || 0) + 1;
     return u.tokenVersion;
   });
 }
 
-async function deleteUser(username) {
-  const uname = String(username || '').trim();
-  if (!uname) {
-    const e = new Error('Имя не указано');
-    e.code = 'BAD_USERNAME';
-    throw e;
-  }
+// Редактирование администратором. Возвращает { user, revoked }:
+// revoked = true, если у пользователя нужно сбросить активные сессии.
+async function updateUser(username, patch = {}) {
+  const allowed = ['permissionLevel', 'email', 'displayName', 'disabled'];
+  const unknown = Object.keys(patch).filter((k) => !allowed.includes(k));
+  if (unknown.length) throw authError('BAD_FIELD', `Недопустимые поля: ${unknown.join(', ')}`);
 
-  return mutate((state) => {
-    const idx = state.users.findIndex(
-      (u) => u.username.toLowerCase() === uname.toLowerCase()
-    );
-    if (idx === -1) {
-      const e = new Error('Пользователь не найден');
-      e.code = 'NO_USER';
-      throw e;
+  return mutate((data) => {
+    const u = findIn(data, username);
+    const hadAdmin = hasAdmin(data);
+    let revoked = false;
+
+    if (patch.permissionLevel !== undefined) {
+      const lvl = parseLevel(patch.permissionLevel);
+      if (lvl !== u.permissionLevel) {
+        u.permissionLevel = lvl;
+        revoked = true;
+      }
     }
+    if (patch.disabled !== undefined) {
+      const d = Boolean(patch.disabled);
+      if (d !== Boolean(u.disabled)) {
+        u.disabled = d;
+        if (d) revoked = true;
+      }
+    }
+    applyProfile(u, patch);
 
-    const [removed] = state.users.splice(idx, 1);
-
-    // Сколько пользователей (если есть) осталось на том же dID
-    const otherUsersOnSameDID = state.users.filter(
-      (u) => u.dID === removed.dID
-    ).length;
-
-    // Запись в datasources НЕ трогаем — даже если это последний пользователь.
-    // Причины: (1) файл configData/<dID>.json остаётся и может быть нужен;
-    // (2) возможен внешний потребитель (NodeRED и т.п.), знающий этот dID;
-    // (3) удаление легко сделать отдельной командой, а откатить — нет.
-
-    return {
-      username: removed.username,
-      dID: removed.dID,
-      otherUsersOnSameDID,
-    };
+    if (hadAdmin && !hasAdmin(data)) {
+      throw authError('LAST_ADMIN', 'Нельзя лишить систему последнего администратора');
+    }
+    if (revoked) u.tokenVersion = (u.tokenVersion || 0) + 1;
+    u.updatedAt = nowIso();
+    return { user: toPublic(u), revoked };
   });
 }
 
-// Удаление одного источника данных. Отказывается, если на нём ещё есть пользователи.
+async function updateOwnProfile(username, patch = {}) {
+  return mutate((data) => {
+    const u = findIn(data, username);
+    applyProfile(u, patch);
+    u.updatedAt = nowIso();
+    return toPublic(u);
+  });
+}
+
+async function recordLogin(username) {
+  return mutate((data) => {
+    const u = findIn(data, username);
+    u.lastLoginAt = nowIso();
+    return u.lastLoginAt;
+  });
+}
+
+async function deleteUser(username) {
+  const uname = String(username || '').trim();
+  if (!uname) throw authError('BAD_USERNAME', 'Имя не указано');
+
+  return mutate((state) => {
+    const hadAdmin = hasAdmin(state);
+    const idx = state.users.findIndex((u) => norm(u.username) === norm(uname));
+    if (idx === -1) throw authError('NO_USER', 'Пользователь не найден');
+
+    const [removed] = state.users.splice(idx, 1);
+    if (hadAdmin && !hasAdmin(state)) {
+      throw authError('LAST_ADMIN', 'Нельзя удалить последнего администратора');
+    }
+    const otherUsersOnSameDID = state.users.filter((u) => u.dID === removed.dID).length;
+    return { username: removed.username, uid: removed.uid, dID: removed.dID, otherUsersOnSameDID };
+  });
+}
+
 async function deleteDataSource(did) {
   const d = String(did || '').trim();
   if (!d) throw authError('BAD_DID', 'dID не указан');
@@ -400,8 +580,6 @@ async function deleteDataSource(did) {
   });
 }
 
-// Массовая чистка: удаляем все datasources, на которые не ссылается ни один пользователь.
-// Ничего не делает с файлами configData/*.json — их судьба на усмотрение админа.
 async function cleanDataSources() {
   return mutate((state) => {
     const used = new Set(state.users.map((u) => u.dID).filter(Boolean));
@@ -414,12 +592,7 @@ async function cleanDataSources() {
       return false;
     });
 
-    return {
-      removed,
-      removedCount: removed.length,
-      keptCount: state.datasources.length,
-      before,
-    };
+    return { removed, removedCount: removed.length, keptCount: state.datasources.length, before };
   });
 }
 
@@ -430,8 +603,12 @@ module.exports = {
   registerUser,
   changePassword,
   setPassword,
+  resetPassword,
   bumpTokenVersion,
   changeUserDID,
+  updateUser,
+  updateOwnProfile,
+  recordLogin,
   toPublic,
   deleteUser,
   deleteDataSource,

@@ -33,3 +33,6 @@ server/test-config-data/
 # IDE
 .idea/
 .vscode/
+
+# Локальная конфигурация Modbus RTU (шаблон: server/modBus/modbusConf.example.json)
+server/modBus/modbusConf.json

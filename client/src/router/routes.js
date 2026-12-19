@@ -2,8 +2,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import MainView from '../components/MainView.vue';
 import Login from '../components/AppLogin.vue';
-import Profile from '../components/AppProfile.vue';
-import ChangePassword from '../components/AppChangePassword.vue';
 import AccessDenied from '../components/AccessDenied.vue';
 import store from '@/store';
 import logger from '../store/modules/logger';
@@ -27,11 +25,50 @@ const routes = [
         meta: { requiresAuth: true, requiredLevel: 2 },
         props: (route) => ({ setting_Type: route.params.settingsType }),
       },
+      {
+        path: 'scenarios',
+        name: 'Scenarios',
+        component: () => import('@/components/ScenarioList.vue'),
+        // Заголовок переключает «Сценарии ↔ Режимы» (как вкладки главного экрана)
+        meta: { requiresAuth: true, requiredLevel: 2, title: 'Сценарии', switchTo: 'Modes' },
+      },
+      {
+        // Режимы работы объекта: видят все (уровень 1 — без переключения и без списка сценариев)
+        path: 'modes',
+        name: 'Modes',
+        component: () => import('@/components/ModeList.vue'),
+        meta: { requiresAuth: true, requiredLevel: 1, title: 'Режимы', switchTo: 'Scenarios' },
+      },
+      {
+        path: 'scenarios/new',
+        name: 'ScenarioNew',
+        component: () => import('@/components/ScenarioEditor.vue'),
+        meta: { requiresAuth: true, requiredLevel: 2, title: 'Сценарии' },
+        props: (route) => ({ template: String(route.query.template || 'empty') }),
+      },
+      {
+        path: 'scenarios/:id',
+        name: 'ScenarioEditor',
+        component: () => import('@/components/ScenarioEditor.vue'),
+        meta: { requiresAuth: true, requiredLevel: 2, title: 'Сценарии' },
+        props: (route) => ({ scenarioId: String(route.params.id) }),
+      },
+      {
+        // Профиль: своя учётная запись, объект (dID), подключение — каждому вошедшему (пункт меню виден всем)
+        path: 'profile',
+        name: 'AppProfile',
+        component: () => import('@/components/AppProfile.vue'),
+        meta: { requiresAuth: true, requiredLevel: 1, title: 'Профиль' },
+      },
+      {
+        // Настройки этого браузера (тема, режим устройства) и версия — каждому вошедшему (пункт меню виден всем)
+        path: 'preferences',
+        name: 'AppSettings',
+        component: () => import('@/components/AppSettings.vue'),
+        meta: { requiresAuth: true, requiredLevel: 1, title: 'Настройки' },
+      },
     ],
   },
-
-  // ── Feature-управляемые разделы ────────────────────────────────────────
-  // ...featureRoutes,
 
   // ── Аутентификация ─────────────────────────────────────────────────────
   {
@@ -41,16 +78,11 @@ const routes = [
     meta: { public: true },
   },
   {
+    // Смена своего пароля; при временном пароле гард не пускает никуда, кроме неё
     path: '/change-password',
     name: 'ChangePassword',
-    component: ChangePassword,
+    component: () => import('@/components/ChangePassword.vue'),
     meta: { requiresAuth: true, requiredLevel: 1 },
-  },
-  {
-    path: '/profile',
-    name: 'AppProfile',
-    component: Profile,
-    meta: { requiresAuth: true, requiredLevel: 2 },
   },
   {
     path: '/access-denied',
@@ -90,9 +122,9 @@ export const navigationGuard = (to, from, next) => {
     return next('/login');
   }
 
-  // Пока временный пароль не сменён, сервер отклоняет все запросы данных —
-  // пускаем только на страницу смены пароля.
+  // Временный пароль: пока не сменён — только страница смены пароля (куда шёл — запомним)
   if (store.getters['auth/mustChangePassword'] && to.name !== 'ChangePassword') {
+    if (to.fullPath !== '/') localStorage.setItem('redirectPath', to.fullPath);
     return next('/change-password');
   }
 

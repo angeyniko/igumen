@@ -10,6 +10,8 @@ import {
 } from '@/utils/timeUtils';
 
 describe('timeUtils', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   describe('nowMoscow', () => {
     test('возвращает строку в формате "DD.MM.YYYY, HH:MM:SS"', () => {
       const result = nowMoscow();
@@ -25,19 +27,19 @@ describe('timeUtils', () => {
       expect(timestamp).toBeGreaterThan(0);
     });
 
+    test('время московское (UTC+3)', () => {
+      expect(parseMoscowDate('01.01.2026, 03:00:00')).toBe(Date.UTC(2026, 0, 1, 0, 0, 0));
+    });
+
+    test('секунды необязательны: "21:22" = "21:22:00"', () => {
+      expect(parseMoscowDate('03.06.2026, 21:22')).toBe(parseMoscowDate('03.06.2026, 21:22:00'));
+    });
+
     test('возвращает NaN для невалидных строк', () => {
       expect(parseMoscowDate('')).toBeNaN();
       expect(parseMoscowDate(null)).toBeNaN();
       expect(parseMoscowDate('invalid')).toBeNaN();
       expect(parseMoscowDate('03.06.2026')).toBeNaN();
-    });
-
-    test('секунды необязательны', () => {
-      expect(parseMoscowDate('03.06.2026, 21:22')).toBe(parseMoscowDate('03.06.2026, 21:22:00'));
-    });
-
-    test('строка трактуется как московское время (UTC+3), а не локальное', () => {
-      expect(parseMoscowDate('03.06.2026, 21:22:38')).toBe(Date.UTC(2026, 5, 3, 18, 22, 38));
     });
   });
 
@@ -81,6 +83,8 @@ describe('timeUtils', () => {
 
   describe('createTimePoint', () => {
     test('возвращает startTime и endTime с заданным смещением и длительностью', () => {
+      // Полдень по Москве: у конца дня endTime упирается в 23:59 (так задумано) и разница меньше
+      jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 5, 15, 9, 0, 0));
       const result = createTimePoint({ offset: 5, duration: 15 });
       expect(result).toHaveProperty('startTime');
       expect(result).toHaveProperty('endTime');
@@ -96,6 +100,8 @@ describe('timeUtils', () => {
     });
 
     test('использует значения по умолчанию', () => {
+      // Полдень по Москве: у конца дня endTime упирается в 23:59 (так задумано) и разница меньше
+      jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 5, 15, 9, 0, 0));
       const result = createTimePoint();
       expect(result).toHaveProperty('startTime');
       expect(result).toHaveProperty('endTime');
@@ -178,5 +184,22 @@ describe('timeUtils', () => {
     test('возвращает исходную строку, если нет ":"', () => {
       expect(formatTimeWithHighlight('1430', 'hours', true)).toBe('1430');
     });
+  });
+});
+
+describe('formatDateTime / formatDuration', () => {
+  const { formatDateTime, formatDuration } = require('@/utils/timeUtils');
+  test('formatDateTime: МСК, пустое и невалидное — прочерк', () => {
+    expect(formatDateTime('2026-12-17T08:30:00Z')).toBe('17.12.2026 11:30');
+    expect(formatDateTime(Date.UTC(2026, 0, 5, 21, 7))).toBe('06.01.2026 00:07');
+    expect(formatDateTime(null)).toBe('—');
+    expect(formatDateTime('мусор')).toBe('—');
+  });
+  test('formatDuration', () => {
+    expect(formatDuration(45000)).toBe('45 с');
+    expect(formatDuration(12 * 60000 + 5000)).toBe('12 мин');
+    expect(formatDuration((2 * 60 + 5) * 60000)).toBe('2 ч 05 мин');
+    expect(formatDuration((3 * 24 + 4) * 3600000)).toBe('3 д 4 ч');
+    expect(formatDuration(-5)).toBe('0 с');
   });
 });

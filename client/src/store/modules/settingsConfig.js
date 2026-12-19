@@ -1,6 +1,7 @@
 // store/modules/settingsConfig.js
-// Работа с конфигурацией расписаний / уведомлений / аналитики.
-// Сами данные хранятся в модуле config (state.config.schedules|notifications|statistics).
+// Работа с конфигурацией расписаний / аналитики.
+// Сами данные хранятся в модуле config (state.config.schedules|statistics).
+// Уведомления — отдельный модуль store/modules/notifications.js (server/docs/notifications.md).
 import logger from './logger';
 import { applyTimePart, parseTimeString, buildTimeString } from '@/utils/timeFieldEditor';
 import {
@@ -8,7 +9,7 @@ import {
   checkTimeOverlap as checkTimeOverlapUtil,
 } from '@/utils/checkOverlap';
 
-const CONFIG_TYPES = ['schedules', 'notifications', 'statistics'];
+const CONFIG_TYPES = ['schedules', 'statistics'];
 
 function currentSelection(rootGetters) {
   const settingsData = rootGetters['getSetpointsManager']?.settingsData;

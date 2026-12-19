@@ -2,6 +2,7 @@
 jest.mock('../../classes/wsManager', () => ({
   sendToConnection: jest.fn(),
   updateConnection: jest.fn(),
+  getUserConnections: jest.fn(() => []),
   VUE_connections: new Map(),
 }));
 
@@ -56,7 +57,7 @@ describe('handlePost — setpoints', () => {
 
   test('значение вне лимита отклоняется, файл не меняется, пересылки нет', async () => {
     const res = await handlePost(CLIENT, post('setpoints', { room: 'room1', key: 'Temp', setKey: 'sTemp', value: 99 }));
-    expect(res).toEqual({ ok: false, forward: false });
+    expect(res).toMatchObject({ ok: false, forward: false });
     const { data } = await readFileSafely(DID, 'config');
     expect(data.room1.setpoints.sTemp.value).toBe(20);
     expect(sent()).toContainEqual(expect.objectContaining({
@@ -142,11 +143,19 @@ describe('служебные и неизвестные запросы не пе�
     expect(res).toEqual({ ok: true, forward: false });
   });
 
-  test.each(['createUser', 'linkUserToDataSource', 'userConfigRequest', 'userConfigEdit', 'anything'])(
+  test.each(['modes', 'scenarios', 'notification', 'paramTitles'])('%s — рассылает служба, пересылки нет', (request) => {
+    const { LOCAL_ONLY_POST } = require('../../services/messageHandlers');
+    expect(LOCAL_ONLY_POST.has(request)).toBe(true);
+  });
+
+  test.each([
+    'createUser', 'linkUserToDataSource', 'userConfigRequest', 'userConfigEdit', 'deleteUser', 'resetUserPassword',
+    'addnotifications', 'devicesEdit', 'videoSubscribe', 'anything',
+  ])(
     '%s → UNKNOWN_REQUEST, forward: false',
     async (request) => {
       const res = await handlePost(CLIENT, post(request, { password: 'secret' }));
-      expect(res).toEqual({ ok: false, forward: false });
+      expect(res).toMatchObject({ ok: false, forward: false });
       expect(sent()).toContainEqual(expect.objectContaining({ request: 'unknownRequest' }));
     }
   );
@@ -159,5 +168,86 @@ describe('handleAuth', () => {
     await handleAuth(CLIENT, { type: 'auth', request: 'login', payload: { username: 'u', password: 'p' } });
     expect(spy).toHaveBeenCalledWith(CLIENT, 'u', 'p', '2001:db8::1');
     spy.mockRestore();
+  });
+});
+
+describe('режимы, сценарии, уведомления, названия', () => {
+  const actor = { username: 'anna', dID: DID, level: 3 };
+  beforeEach(() => {
+    jest.spyOn(auth, 'getSession').mockReturnValue(actor);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test('get/modes — файл создаётся с «Все дома»; post/modes включает охрану', async () => {
+    await handleGet(CLIENT, { type: 'get', request: 'modes', name: DID });
+    expect(sent()).toContainEqual(expect.objectContaining({ type: 'response', request: 'modes', payload: expect.objectContaining({ active: ['home'] }) }));
+    const res = await handlePost(CLIENT, post('modes', { mode: 'guard', on: true }));
+    expect(res).toEqual({ ok: true, forward: false });
+    expect(sent()).toContainEqual(expect.objectContaining({ request: 'modesSuccess', payload: { changed: true, active: ['guard'] } }));
+  });
+
+  test('post/modes: противоречие — modesError', async () => {
+    const res = await handlePost(CLIENT, post('modes', { active: ['home', 'guard'] }));
+    expect(res).toMatchObject({ ok: false, code: 'MODE_CONFLICT' });
+    expect(sent()).toContainEqual(expect.objectContaining({ type: 'error', request: 'modesError' }));
+  });
+
+  test('сценарии: нет файла — пустой набор; create — scenariosSuccess; неверный — scenariosError', async () => {
+    await handleGet(CLIENT, { type: 'get', request: 'scenarios', name: DID });
+    expect(sent()).toContainEqual(expect.objectContaining({ request: 'scenarios', payload: expect.objectContaining({ scenarios: {} }) }));
+    const sc = {
+      id: 'heat', title: 'Обогрев', when: { point: { room: 'room1', item: 'sTemp' }, op: 'lt', value: 18 },
+      then: [{ set: { room: 'room1', item: 'sTemp' }, value: 22 }],
+    };
+    expect(await handlePost(CLIENT, post('scenarios', { action: 'create', configData: sc }))).toEqual({ ok: true, forward: false });
+    expect(sent()).toContainEqual(expect.objectContaining({ request: 'scenariosSuccess', payload: { action: 'create', id: 'heat' } }));
+    const bad = await handlePost(CLIENT, post('scenarios', { action: 'create', configData: { id: 'x' } }));
+    expect(bad).toMatchObject({ ok: false, code: 'BAD_SCENARIO' });
+  });
+
+  test('get/scenarioLog — журнал движка', async () => {
+    await handleGet(CLIENT, { type: 'get', request: 'scenarioLog', name: DID });
+    expect(sent()).toContainEqual(expect.objectContaining({ request: 'scenarioLog', payload: expect.objectContaining({ log: expect.any(Array) }) }));
+  });
+
+  test('уведомление: create → notificationSuccess; get/config присылает и уведомления', async () => {
+    const res = await handlePost(CLIENT, post('notification', {
+      action: 'create', configData: { room: 'room1', section: 'setpoints', item: 'sTemp', condition: { op: 'gt', value: 25 } },
+    }));
+    expect(res).toEqual({ ok: true, forward: false });
+    wsManager.sendToConnection.mockClear();
+    await handleGet(CLIENT, { type: 'get', request: 'config', name: DID });
+    expect(sent().map((m) => m.request)).toEqual(expect.arrayContaining(['config', 'notification']));
+  });
+
+  test('своё название параметра: сохраняется и отдаётся', async () => {
+    await handlePost(CLIENT, post('paramTitles', { room: 'room1', section: 'setpoints', item: 'sTemp', title: 'Уставка зала' }));
+    wsManager.sendToConnection.mockClear();
+    await handleGet(CLIENT, { type: 'get', request: 'paramTitles', name: DID });
+    expect(sent()).toContainEqual(expect.objectContaining({ request: 'paramTitles', payload: { items: { 'room1|setpoints|sTemp': 'Уставка зала' } } }));
+  });
+});
+
+describe('handleAuth: профиль и сброс своего пароля', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  test('profile — данные учётной записи', async () => {
+    jest.spyOn(auth, 'getProfile').mockResolvedValue({ username: 'anna' });
+    await handleAuth(CLIENT, { type: 'auth', request: 'profile', payload: {} });
+    expect(sent()).toContainEqual(expect.objectContaining({ type: 'response', request: 'profile', payload: { profile: { username: 'anna' } } }));
+  });
+
+  test('resetOwnPassword — ответ, затем все сессии пользователя завершаются', async () => {
+    jest.spyOn(auth, 'resetOwnPassword').mockResolvedValue({ username: 'anna', message: 'ok' });
+    const inv = jest.spyOn(auth, 'invalidateUserSessions').mockReturnValue(1);
+    await handleAuth(CLIENT, { type: 'auth', request: 'resetOwnPassword', payload: {} });
+    expect(sent()).toContainEqual(expect.objectContaining({ request: 'resetOwnPasswordSuccess' }));
+    expect(inv).toHaveBeenCalledWith('anna');
+  });
+
+  test('resetOwnPassword без пароля по умолчанию — ошибка', async () => {
+    jest.spyOn(auth, 'resetOwnPassword').mockResolvedValue({ error: 'нет', code: 'NO_DEFAULT_PASSWORD' });
+    await handleAuth(CLIENT, { type: 'auth', request: 'resetOwnPassword', payload: {} });
+    expect(sent()).toContainEqual(expect.objectContaining({ type: 'error', request: 'resetOwnPasswordError', payload: { code: 'NO_DEFAULT_PASSWORD', message: 'нет' } }));
   });
 });

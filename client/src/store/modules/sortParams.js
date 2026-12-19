@@ -136,7 +136,6 @@ export default {
         }
         dispatch('updatePayloadData', target.payload, { root: true });
         localStorage.removeItem(target.storage);
-        commit('SET_FORCE_UPDATE', Date.now());
         return;
       }
 
@@ -174,7 +173,6 @@ export default {
             logger.error(`[sortParams] updateSortKey - неизвестный тип: ${type}`);
             return;
         }
-        commit('SET_FORCE_UPDATE', Date.now());
         logger.dev(`[sortParams] updateSortKey - ключ ${type} обновлён:`, newKey);
       } catch (error) {
         logger.error(`[sortParams] updateSortKey - ошибка при обновлении ${type}:`, error);

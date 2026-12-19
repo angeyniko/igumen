@@ -1,11 +1,14 @@
 // configStore — файловое хранилище конфигураций пользователей (dID).
 //
-// Файлы: <DATA_DIR>/<dID>.json (config) и <DATA_DIR>/<dID>_<type>.json.
+// Файлы: <DATA_DIR>/<dID>.json (config) и <DATA_DIR>/<dID>_<type>.json,
+// type — из CONFIG_TYPES (расписания, статистика, уведомления и их статусы,
+// сценарии, режимы, свои названия параметров).
 //
 // Гарантии:
 //   • dID и имя конфигурации проверяются (DID_RE), итоговый путь обязан
 //     лежать внутри DATA_DIR — выйти за пределы каталога нельзя;
-//   • readFileSafely отдаёт КОПИЮ данных: изменение результата не трогает кэш;
+//   • readFileSafely и readFileIfExists отдают КОПИЮ данных: изменение результата не трогает кэш;
+//   • readFileIfExists не создаёт файл: нет файла — null;
 //   • кэш обновляется только после успешной записи на диск;
 //   • updateConfig выполняет чтение → изменение → запись под блокировкой файла,
 //     поэтому параллельные изменения одного файла не теряются;
@@ -19,7 +22,16 @@ const path = require('path');
 const logger = require('./logger.js');
 const { isValidDID } = require('./authConfig');
 
-const CONFIG_TYPES = new Set(['config', 'schedules', 'notifications', 'statistics']);
+const CONFIG_TYPES = new Set([
+  'config',               // <dID>.json — значения и уставки
+  'schedules',            // расписания
+  'statistics',           // аналитика
+  'notification',         // уведомления по условиям (docs/notifications.md)
+  'notification_status',  // их статусы, пишет только notificationService
+  'scenarios',            // сценарии (docs/scenarios.md)
+  'modes',                // режимы работы (docs/modes.md)
+  'titles',               // свои названия параметров (docs/param-titles.md)
+]);
 
 const fileCache = new Map();
 const fileLocks = new Map();
@@ -38,7 +50,7 @@ function badRequest(code, message) {
 // и при любой попытке выйти за пределы DATA_DIR.
 function resolveConfigPath(dID, typeConfig) {
   if (!isValidDID(dID)) throw badRequest('BAD_DID', 'Недопустимый dID');
-  if (!isValidDID(typeConfig)) throw badRequest('BAD_CONFIG_NAME', 'Недопустимое имя конфигурации');
+  if (!CONFIG_TYPES.has(typeConfig)) throw badRequest('BAD_CONFIG_NAME', 'Недопустимое имя конфигурации');
 
   const dataDir = getDataDir();
   const suffix = typeConfig === 'config' ? '' : `_${typeConfig}`;
@@ -147,11 +159,27 @@ async function readFileSafely(dID, typeConfig) {
   });
 }
 
+// Как readFileSafely, но отсутствующий файл не создаётся: результат null.
+async function readFileIfExists(dID, typeConfig) {
+  const filePath = resolveConfigPath(dID, typeConfig);
+  return withFileLock(filePath, async () => {
+    if (!fileCache.has(filePath)) {
+      try {
+        await fs.access(filePath);
+      } catch (error) {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      }
+    }
+    const { data } = await loadRaw(dID, typeConfig);
+    return { data: clone(data), dataDir: getDataDir(), filePath };
+  });
+}
+
 // Чтение → mutator(data) → запись, под блокировкой файла.
 // mutator получает копию данных и может вернуть произвольный результат.
 // Если mutator бросает исключение или возвращает { skipWrite: true }, файл не меняется.
 async function updateConfig(dID, typeConfig, mutator) {
-  if (!CONFIG_TYPES.has(typeConfig)) throw badRequest('BAD_CONFIG_NAME', 'Недопустимое имя конфигурации');
   const filePath = resolveConfigPath(dID, typeConfig);
   return withFileLock(filePath, async () => {
     const { data: current } = await loadRaw(dID, typeConfig);
@@ -167,6 +195,7 @@ module.exports = {
   CONFIG_TYPES,
   writeFileSafely,
   readFileSafely,
+  readFileIfExists,
   updateConfig,
   fileCache,
   resolveConfigPath,

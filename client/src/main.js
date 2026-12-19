@@ -22,17 +22,16 @@ window.addEventListener('unhandledrejection', (event) => {
   try {
     await store.dispatch('initializeStore');
 
-    // Пробуем поднять WS-соединение и восстановить сессию по JWT.
-    // Если токена нет или он недействителен — resume вернёт null,
-    // и роутер отправит на /login через navigation guard.
+    // Поднимаем WS-соединение. При открытии сокета websocket/onConnected сам
+    // восстанавливает сессию по JWT (auth/resume) — ждём его результата, чтобы
+    // навигационный гард увидел актуальное состояние. Токена нет или он отклонён —
+    // роутер отправит на /login.
     await store.dispatch('websocket/connect');
-    if (store.state.auth.token) {
-      await store.dispatch('auth/resume');
-    }
+    await store.dispatch('websocket/whenSessionReady');
   } catch (e) {
     logger.warn('[main] - bootstrap -', e.message);
-    // Сервер недоступен — монтируем приложение всё равно;
-    // WS переподключится сам, роутер отправит на /login.
+    // Сервер недоступен — монтируем приложение всё равно; WS переподключится сам
+    // и восстановит сессию при первом удачном подключении (websocket/onConnected).
   } finally {
     app.use(router);
     app.mount('#app');

@@ -3,15 +3,35 @@
 
 const logger    = require('./logger.js');
 const auth      = require('./auth');
+const userStore = require('./userStore.js');
 const wsManager = require('../classes/wsManager');
 const { assertSafeKeys, checkSetpointValue } = require('./validate');
+const notificationService = require('./notificationService.js');
+const scenarioService = require('./scenarioService.js');
+const scenarioEngine = require('./scenarioEngine.js');
+const modeService = require('./modeService.js');
+const paramTitleService = require('./paramTitleService.js');
+const { createNotificationStore } = require('./notificationStore.js');
+const { createScenarioStore, validateSettings } = require('./scenarioStore.js');
 
 const { readFileSafely, updateConfig } = require('./configStore');
 
+// Версия сервера (package.json) — приложение сравнивает её со своей (экран «Настройки»)
+const SERVER_VERSION = require('../package.json').version;
+const authConfig = require('./authConfig');
+
+const notificationStore = createNotificationStore();
+const scenarioStore = createScenarioStore();
+
 // post-запросы, которые меняют только данные сервера и не должны
-// пересылаться другим клиентам (NodeRED, другие вкладки).
+// пересылаться другим клиентам (NodeRED, другие вкладки): нужное клиентам
+// службы рассылают сами (response/modes, response/scenarios, ...).
 const LOCAL_ONLY_POST = new Set([
   'wsConnect',
+  'modes',
+  'scenarios',
+  'notification',
+  'paramTitles',
 ]);
 
 // ── Утилиты ─────────────────────────────────────────────────────────────
@@ -30,7 +50,7 @@ const nowRu = () => new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Mosco
 const own = (obj, key) =>
   (obj && Object.prototype.hasOwnProperty.call(obj, key)) ? obj[key] : undefined;
 
-// ── Операции над списками в schedules / notifications / statistics ─────
+// ── Операции над списками в schedules / statistics ─────────────────────
 function addItem(data, room, param, item) {
   assertSafeKeys({ room, param });
   if (!room || !param) throw new Error('Отсутствуют room/param');
@@ -140,6 +160,9 @@ const handleAuth = async (clientId, data) => {
           userlevel: result.userlevel,
           dID: result.dID,
           mustChangePassword: result.mustChangePassword,
+          profile: result.profile,
+          serverVersion: SERVER_VERSION,
+          passwordMinLength: authConfig.MIN_PASSWORD_LEN,
         });
         break;
       }
@@ -156,6 +179,9 @@ const handleAuth = async (clientId, data) => {
           userlevel: result.userlevel,
           dID: result.dID,
           mustChangePassword: result.mustChangePassword,
+          profile: result.profile,
+          serverVersion: SERVER_VERSION,
+          passwordMinLength: authConfig.MIN_PASSWORD_LEN,
         });
         break;
       }
@@ -180,6 +206,34 @@ const handleAuth = async (clientId, data) => {
         break;
       }
 
+      case 'resetOwnPassword': {
+        const result = await auth.resetOwnPassword(clientId);
+        if (result.error) return sendErr('resetOwnPasswordError', result.code || 'RESET_ERROR', result.error);
+        sendOk('resetOwnPasswordSuccess', { message: result.message });
+        // Ответ ушёл — завершаем все сессии пользователя, включая эту
+        auth.invalidateUserSessions(result.username);
+        break;
+      }
+
+      case 'profile': {
+        const profile = await auth.getProfile(clientId);
+        if (!profile) return sendErr('profileError', 'NO_USER', 'Пользователь не найден');
+        sendOk('profile', { profile });
+        break;
+      }
+
+      case 'updateProfile': {
+        try {
+          const s = auth.getSession(clientId);
+          const { email, displayName } = payload;
+          const profile = await userStore.updateOwnProfile(s.username, { email, displayName });
+          sendOk('updateProfileSuccess', { profile });
+        } catch (e) {
+          return sendErr('updateProfileError', e.code || 'PROFILE_ERROR', e.message);
+        }
+        break;
+      }
+
       default:
         logger.logDevMessage(`[messageHandlers] - handleAuth - неизвестный request: ${request}`);
     }
@@ -190,16 +244,63 @@ const handleAuth = async (clientId, data) => {
 };
 
 // ── GET ─────────────────────────────────────────────────────────────────
-const GET_CONFIGS = new Set(['config', 'schedules', 'notifications', 'statistics']);
+const GET_CONFIGS = new Set(['config', 'schedules', 'statistics']);
 
 const handleGet = async (clientId, data) => {
   const dID = data.name;
   const request = data?.request;
 
+  const sendResponse = (req, payload) =>
+    wsManager.sendToConnection('VUE_connections', clientId, 'response', req, dID, payload);
+
+  // Уведомления (docs/notifications.md): нет файла — нет ответа
+  async function sendNotificationData({ items = true, status = true } = {}) {
+    if (items) {
+      const list = await notificationStore.list(dID);
+      if (list) sendResponse('notification', list);
+    }
+    if (status) {
+      const st = await notificationStore.readStatus(dID);
+      if (st) sendResponse('notificationStatus', st);
+    }
+  }
+
   try {
-    if (!GET_CONFIGS.has(request)) return;
-    const { data: configData } = await readFileSafely(dID, request);
-    wsManager.sendToConnection('VUE_connections', clientId, 'response', request, dID, configData);
+    if (GET_CONFIGS.has(request)) {
+      const { data: configData } = await readFileSafely(dID, request);
+      sendResponse(request, configData);
+      // Вместе с общей конфигурацией — уведомления и их статусы
+      if (request === 'config') await sendNotificationData();
+      return;
+    }
+    switch (request) {
+      case 'notification':
+        await sendNotificationData({ status: false });
+        break;
+      case 'notificationStatus':
+        await sendNotificationData({ items: false });
+        break;
+      // Сценарии (docs/scenarios.md): файла нет — пустой набор с настройками по умолчанию
+      case 'scenarios': {
+        const sc = await scenarioStore.read(dID);
+        sendResponse('scenarios', sc || { settings: validateSettings({}), scenarios: {} });
+        break;
+      }
+      // Журнал и состояние движка сценариев
+      case 'scenarioLog':
+        sendResponse('scenarioLog', scenarioEngine.get().getLog(dID));
+        break;
+      // Режимы работы (docs/modes.md): файла нет — создаётся с «Все дома»
+      case 'modes':
+        sendResponse('modes', await modeService.get().getState(dID));
+        break;
+      // Свои названия параметров (docs/param-titles.md)
+      case 'paramTitles':
+        sendResponse('paramTitles', { items: await paramTitleService.get().list(dID) });
+        break;
+      default:
+        break;
+    }
   } catch (error) {
     logger.logErrorMessage(`[messageHandlers] - handleGet(${request}): ${error.message}`);
     wsManager.sendToConnection('VUE_connections', clientId, 'error', `${request}Error`, dID, {
@@ -210,9 +311,10 @@ const handleGet = async (clientId, data) => {
 };
 
 // ── POST ────────────────────────────────────────────────────────────────
-// Возвращает { ok, forward }:
+// Возвращает { ok, forward, error?, code? }:
 //   ok      — запрос выполнен без ошибок;
-//   forward — сообщение можно пересылать другим клиентам этого dID (NodeRED и др.).
+//   forward — сообщение можно пересылать другим клиентам этого dID (NodeRED и др.);
+//   error, code — первая ошибка (для вызывающих без WebSocket-соединения: движок сценариев).
 const handlePost = async (clientId, data) => {
   const request = data?.request;
   logger.logDevMessage(`[messageHandlers] - handlePost - request: ${request}`);
@@ -221,15 +323,19 @@ const handlePost = async (clientId, data) => {
   const pay = data.payload || {};
   const { room, key, param, value, value_name, id, value_type, updated, item_name } = pay;
 
-  const sendError = (req, message, extra = {}) =>
-    wsManager.sendToConnection('VUE_connections', clientId, 'error', req, dID, { message, ...extra });
+  let failure = null;
+  const sendError = (req, message, extra = {}) => {
+    if (!failure) failure = { error: message, code: extra.code || req };
+    return wsManager.sendToConnection('VUE_connections', clientId, 'error', req, dID, { message, ...extra });
+  };
 
   const sendResponse = (req, payload) =>
     wsManager.sendToConnection('VUE_connections', clientId, 'response', req, dID, payload);
 
+  const actor = auth.getSession(clientId);
   const forward = !LOCAL_ONLY_POST.has(request);
   const ok = () => ({ ok: true, forward });
-  const fail = () => ({ ok: false, forward: false });
+  const fail = () => ({ ok: false, forward: false, ...failure });
 
   // Изменение файла + ответ клиенту полным содержимым файла.
   const updateAndRespond = async (configName, mutator) => {
@@ -291,10 +397,9 @@ const handlePost = async (clientId, data) => {
 
     // ── Schedules / Notifications / Statistics ──────────────────────────
     case 'addschedules':
-    case 'addnotifications':
     case 'addstatistics': {
       const configName = request.slice(3);
-      const errName = { schedules: 'addScheduleError', notifications: 'addNotificationsError', statistics: 'addStatisticsError' }[configName];
+      const errName = { schedules: 'addScheduleError', statistics: 'addStatisticsError' }[configName];
       try {
         await updateAndRespond(configName, (d) => addItem(d, room, param, pay.configData));
         return ok();
@@ -305,10 +410,9 @@ const handlePost = async (clientId, data) => {
     }
 
     case 'delschedules':
-    case 'delnotifications':
     case 'delstatistics': {
       const configName = request.slice(3);
-      const prefix = { schedules: 'delSchedule', notifications: 'delNotifications', statistics: 'delStatistics' }[configName];
+      const prefix = { schedules: 'delSchedule', statistics: 'delStatistics' }[configName];
       try {
         const { Ids } = pay;
         if (!room || !param || !Array.isArray(Ids)) throw new Error('Отсутствуют room/param/Ids');
@@ -331,10 +435,9 @@ const handlePost = async (clientId, data) => {
     }
 
     case 'updateschedules':
-    case 'updatenotifications':
     case 'updatestatistics': {
       const configName = request.slice(6);
-      const errName = { schedules: 'updateScheduleError', notifications: 'updateNotificationsError', statistics: 'updateStatisticsError' }[configName];
+      const errName = { schedules: 'updateScheduleError', statistics: 'updateStatisticsError' }[configName];
       try {
         const fields = { id, value_name, value, updated };
         if (configName === 'schedules') fields.value_type = value_type;
@@ -342,6 +445,60 @@ const handlePost = async (clientId, data) => {
         return ok();
       } catch (e) {
         sendError(errName, e.message, { code: e.code });
+        return fail();
+      }
+    }
+
+    // ── Уведомления: create / edit / delete (docs/notifications.md) ─────
+    case 'notification': {
+      try {
+        const result = await notificationService.get().applyChange(dID, pay.action, pay.configData || {}, actor);
+        // Конфигурацию всем клиентам dID (и автору) уже разослала служба; автору — подтверждение
+        sendResponse('notificationSuccess', { action: pay.action, id: result.id });
+        return ok();
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - notification(${pay.action}): ${e.message}`);
+        sendError('notificationError', e.message, { code: e.code || 'NOTIFICATION_ERROR', action: pay.action });
+        return fail();
+      }
+    }
+
+    // ── Сценарии: create / edit / delete / enable / settings (docs/scenarios.md) ──
+    case 'scenarios': {
+      try {
+        const result = await scenarioService.get().applyChange(dID, pay.action, pay.configData || {}, actor);
+        sendResponse('scenariosSuccess', { action: pay.action, id: result.id });
+        return ok();
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - scenarios(${pay.action}): ${e.message}`);
+        sendError('scenariosError', e.message, { code: e.code || 'SCENARIO_ERROR', action: pay.action });
+        return fail();
+      }
+    }
+
+    // ── Своё название параметра: { room, section, item, title } ('' — стандартное) ──
+    case 'paramTitles': {
+      try {
+        sendResponse('paramTitlesSuccess', await paramTitleService.get().change(dID, pay, actor));
+        return ok();
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - paramTitles: ${e.message}`);
+        sendError('paramTitlesError', e.message, { code: e.code || 'TITLE_ERROR' });
+        return fail();
+      }
+    }
+
+    // ── Режимы: { mode, on } — включить / выключить (пара выключается сама) или { active: [...] } ──
+    case 'modes': {
+      try {
+        const change = pay.mode !== undefined ? { mode: pay.mode, on: pay.on } : { active: pay.active };
+        const result = await modeService.get().change(dID, change, actor, 'app');
+        // Режимы всем клиентам dID (и автору) уже разослала служба; автору — подтверждение
+        sendResponse('modesSuccess', { changed: result.changed, active: result.state.active });
+        return ok();
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - modes: ${e.message}`);
+        sendError('modesError', e.message, { code: e.code || 'MODE_ERROR' });
         return fail();
       }
     }

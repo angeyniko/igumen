@@ -113,13 +113,22 @@ async function loginUser(clientId, username, password, ip = 'unknown') {
     return { error: `Слишком много попыток. Повторите через ${lock.retryAfter} сек.`, code: 'LOCKED' };
   }
 
-  const user = await userStore.verifyCredentials(uname, password);
+  let user;
+  try {
+    user = await userStore.verifyCredentials(uname, password);
+  } catch (e) {
+    // очередь проверок паролей переполнена (перебор) — не ошибка сервера
+    if (e.code === 'PASSWORD_BUSY') return { error: 'Сервер занят, повторите вход через несколько секунд', code: 'BUSY' };
+    throw e;
+  }
   if (!user) {
     recordLoginFailure(uname, ip);
     return { error: 'Неверный логин или пароль', code: 'BAD_CREDENTIALS' };
   }
 
   clearLoginFailures(uname, ip);
+  if (user.disabled) return { error: 'Учётная запись отключена', code: 'ACCOUNT_DISABLED' };
+  userStore.recordLogin(user.username).catch((e) => logger.logErrorMessage(`[auth] - recordLogin: ${e.message}`));
   const token = issueToken(user);
   setSession(clientId, {
     userId: user.id,
@@ -137,6 +146,7 @@ async function loginUser(clientId, username, password, ip = 'unknown') {
     userlevel: user.permissionLevel,
     dID: user.dID,
     mustChangePassword: !!user.mustChangePassword,
+    profile: userStore.toPublic(user),
   };
 }
 
@@ -146,6 +156,7 @@ async function resumeSession(clientId, token) {
     const payload = verifyToken(token);
     const user = await userStore.findUser(payload.username);
     if (!user) return { error: 'Пользователь не найден', code: 'NO_USER' };
+    if (user.disabled) return { error: 'Учётная запись отключена', code: 'ACCOUNT_DISABLED' };
     if ((user.tokenVersion || 0) !== (payload.tv || 0)) {
       return { error: 'Токен отозван', code: 'TOKEN_REVOKED' };
     }
@@ -163,6 +174,7 @@ async function resumeSession(clientId, token) {
       userlevel: user.permissionLevel,
       dID: user.dID,
       mustChangePassword: !!user.mustChangePassword,
+      profile: userStore.toPublic(user),
     };
   } catch (e) {
     return { error: 'Недействительный токен', code: 'BAD_TOKEN' };
@@ -191,18 +203,57 @@ async function changeOwnPassword(clientId, oldPassword, newPassword) {
   }
 }
 
+// ── Сброс своего пароля (кнопка в профиле) ──────────────────────────────
+// Пароль, заданный пользователем, удаляется — остаётся пароль по умолчанию (заданный
+// администратором); при входе его нужно сменить или оставить. Сессии пользователя
+// (включая текущую) завершает вызывающий после ответа клиенту.
+async function resetOwnPassword(clientId) {
+  const s = getSession(clientId);
+  if (!s) return { error: 'Нет активной сессии', code: 'NO_SESSION' };
+  try {
+    await userStore.resetPassword(s.username);
+    logger.logInfoMessage(`[auth] - resetOwnPassword: ${s.username}`);
+    return { username: s.username, message: 'Пароль сброшен к паролю по умолчанию' };
+  } catch (e) {
+    const message = e.code === 'NO_DEFAULT_PASSWORD'
+      ? 'Пароля по умолчанию нет — попросите администратора задать временный пароль'
+      : e.message;
+    return { error: message, code: e.code || 'RESET_ERROR' };
+  }
+}
+
 // ── Refresh ─────────────────────────────────────────────────────────────
 async function refresh(clientId) {
   const s = getSession(clientId);
   if (!s) return { error: 'Нет активной сессии', code: 'NO_SESSION' };
   const user = await userStore.findUser(s.username);
   if (!user) return { error: 'Пользователь не найден', code: 'NO_USER' };
-  if ((user.tokenVersion || 0) !== s.tokenVersion) {
+  if (user.disabled || (user.tokenVersion || 0) !== s.tokenVersion) {
     clearSession(clientId);
     return { error: 'Токен отозван', code: 'TOKEN_REVOKED' };
   }
   touchSession(clientId);
   return { token: issueToken(user) };
+}
+
+// ── Профиль и сброс сессий ──────────────────────────────────────────────
+async function getProfile(clientId) {
+  const s = getSession(clientId);
+  if (!s) return null;
+  return userStore.toPublic(await userStore.findUser(s.username));
+}
+
+function invalidateUserSessions(username) {
+  const n = String(username || '').trim().toLowerCase();
+  let count = 0;
+  for (const [id, s] of sessions) {
+    if (String(s.username).toLowerCase() === n) {
+      clearSession(id);
+      count++;
+    }
+  }
+  if (count) logger.logInfoMessage(`[auth] - invalidateUserSessions: ${username}, сессий ${count}`);
+  return count;
 }
 
 // ── Права ───────────────────────────────────────────────────────────────
@@ -245,8 +296,8 @@ function checkMessageAccess(clientId, type, request, name) {
     clearSession(clientId);
     return { ok: false, code: 'TIMEOUT', message: 'Сессия истекла' };
   }
-  // Пока временный пароль не сменён, доступны только auth-запросы
-  // (changePassword, logout, refresh).
+  // Пока временный пароль не сменён или не подтверждён (changePassword с тем же паролем),
+  // доступны только auth-запросы (changePassword, logout, refresh, profile).
   if (s.mustChangePassword) {
     return { ok: false, code: 'MUST_CHANGE_PASSWORD', message: 'Необходимо сменить пароль' };
   }
@@ -264,7 +315,8 @@ function checkMessageAccess(clientId, type, request, name) {
 
 module.exports = {
   issueToken, verifyToken,
-  loginUser, resumeSession, logout, refresh, changeOwnPassword,
+  loginUser, resumeSession, logout, refresh, changeOwnPassword, resetOwnPassword,
+  getProfile, invalidateUserSessions,
   getSession, setSession, clearSession, touchSession, isSessionTimedOut, cleanupSessions,
   _loginAttempts: loginAttempts, _ipAttempts: ipAttempts,
   hasLevel, requiredLevel, checkMessageAccess,

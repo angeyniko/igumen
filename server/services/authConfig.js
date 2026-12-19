@@ -37,8 +37,8 @@ const isValidDID = (v) => typeof v === 'string' && DID_RE.test(v);
 
 // ── Таблица прав ────────────────────────────────────────────────────────
 // Минимальный permissionLevel для каждого type → request.
-// Уровни: 1 — просмотр/управление, 2 — настройки (расписания, уведомления),
-//         3 — администратор (пользователи).
+// Уровни: 1 — просмотр/управление, 2 — настройки (расписания, уведомления, сценарии, режимы),
+//         3 — администратор объекта (свои названия параметров).
 // Стартовые значения взяты из meta.requiredLevel в router/routes.js.
 // Неизвестный request получает _default.
 const REQUIRED_LEVEL = {
@@ -47,7 +47,12 @@ const REQUIRED_LEVEL = {
     config: 1,
     statistics: 1,
     schedules: 2,
-    notifications: 2,
+    modes: 1,               // режимы работы (docs/modes.md)
+    paramTitles: 1,         // свои названия параметров (docs/param-titles.md)
+    notification: 1,        // уведомления по условиям (docs/notifications.md)
+    notificationStatus: 1,
+    scenarios: 2,           // сценарии (docs/scenarios.md)
+    scenarioLog: 2,         // журнал движка сценариев
   },
   post: {
     _default: 1,
@@ -58,12 +63,13 @@ const REQUIRED_LEVEL = {
     addschedules: 2,
     delschedules: 2,
     updateschedules: 2,
-    addnotifications: 2,
-    delnotifications: 2,
-    updatenotifications: 2,
     addstatistics: 2,
     delstatistics: 2,
     updatestatistics: 2,
+    modes: 2,
+    notification: 2,
+    scenarios: 2,
+    paramTitles: 3,
   },
 };
 
@@ -88,6 +94,9 @@ module.exports = {
 
   DID_RE,
   isValidDID,
+
+  ADMIN_LEVEL: 3,                                 // администратор объекта
+  MAX_LEVEL: 3,                                   // старший уровень доступа
 
   REQUIRED_LEVEL,
   DASH_ALLOWED_TYPES: ['auth', 'get', 'post'],        // что вообще принимаем от Vue

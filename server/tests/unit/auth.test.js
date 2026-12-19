@@ -149,11 +149,16 @@ describe('обязательная смена пароля', () => {
     expect(auth.checkMessageAccess(id, 'auth', 'logout')).toEqual({ ok: true });
   });
 
-  test('новый пароль должен отличаться от текущего', async () => {
+  test('временный пароль можно оставить: тот же пароль снимает пометку «временный»', async () => {
     const id = nextClient();
     await auth.loginUser(id, 'dave', 'dave-temp-1', '10.5.0.2');
-    const res = await auth.changeOwnPassword(id, 'dave-temp-1', 'dave-temp-1');
-    expect(res.code).toBe('SAME_PASSWORD');
+    const kept = await auth.changeOwnPassword(id, 'dave-temp-1', 'dave-temp-1');
+    expect(kept.token).toBeDefined();
+    expect(auth.checkMessageAccess(id, 'get', 'config', 'dave_home')).toEqual({ ok: true });
+
+    // Смена по желанию: новый пароль обязан отличаться от текущего
+    const again = await auth.changeOwnPassword(id, 'dave-temp-1', 'dave-temp-1');
+    expect(again.code).toBe('SAME_PASSWORD');
   });
 
   test('после смены пароля доступ открывается', async () => {

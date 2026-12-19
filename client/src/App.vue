@@ -11,8 +11,11 @@
       :visiblePopup="popupIsVisible"
       :message="popupMessage"
       :type="popupType"
-      @close="hidePopup"
+      @close="closePopup"
     />
+
+    <!-- Уведомления по условиям: непрочитанные — по одному, свежие первыми -->
+    <NotificationPopup v-if="isAuthenticated" />
 
     <!-- Dropdown: рендерится поверх через Teleport -->
     <MenuDropdown
@@ -31,10 +34,18 @@ import { mapGetters, mapActions } from 'vuex';
 import PopupMenu from '@/components/PopupMenu.vue';
 import MenuDropdown from '@/components/MenuDropdown.vue';
 import SensorIconSprite from '@/components/SensorIconSprite.vue';
+import NotificationPopup from '@/components/NotificationPopup.vue';
+
+// Пункты меню → маршруты
+const MENU_ROUTES = {
+  profile: '/profile',
+  scenarios: '/scenarios',
+  settings: '/preferences',
+};
 
 export default {
   name: 'App',
-  components: { PopupMenu, MenuDropdown, SensorIconSprite },
+  components: { PopupMenu, MenuDropdown, SensorIconSprite, NotificationPopup },
 
   computed: {
     ...mapGetters({
@@ -47,7 +58,7 @@ export default {
       dropdownAnchorEl: 'dropdown/anchorEl',
       mustChangePassword: 'auth/mustChangePassword',
     }),
-    // Данные загружаются, когда пользователь вошёл и сменил временный пароль:
+    // Данные загружаются, когда пользователь вошёл и сменил (или оставил) временный пароль:
     // до этого сервер отклоняет запросы данных (MUST_CHANGE_PASSWORD).
     sessionReady() {
       return this.isAuthenticated && !this.mustChangePassword;
@@ -69,7 +80,21 @@ export default {
     ...mapActions('popup', { hidePopup: 'hide' }),
     ...mapActions('dropdown', { hideDropdown: 'hide' }),
 
+    closePopup() {
+      this.hidePopup();
+    },
+
+    // Фоновая загрузка: ошибка не мешает остальной инициализации
+    background(action, what) {
+      Promise.resolve(this.$store.dispatch(action))
+        .catch((e) => logger.warn(`[App] initSession – ${what}:`, e.message));
+    },
+
     async initSession() {
+      // Режимы работы — строка режимов на главном экране
+      this.background('modes/request', 'режимы');
+      // Свои названия параметров (накладываются на конфигурацию, когда она придёт)
+      this.background('paramTitles/request', 'названия');
       try {
         await this.$store.dispatch('initializeSetpointsManager');
         await this.$store.dispatch('config/initialize');
@@ -87,26 +112,14 @@ export default {
       logger.info('[App] onDropdownSelect:', item.action);
       this.hideDropdown();
 
-      // Режим устройства: deviceMode:auto | deviceMode:mobile | deviceMode:desktop
-      if (typeof item.action === 'string' && item.action.startsWith('deviceMode:')) {
-        await this.$store.dispatch('config/setDeviceMode', item.action.split(':')[1]);
+      if (item.action === 'logout') {
+        await this.$store.dispatch('auth/logout');
+        this.$router.push('/login');
         return;
       }
-
-      switch (item.action) {
-        case 'profile':
-          this.$router.push('/profile');
-          break;
-        case 'logout':
-          await this.$store.dispatch('auth/logout');
-          this.$router.push('/login');
-          break;
-        case 'toggleMobile':
-          await this.$store.dispatch('config/toggleMobileMode');
-          break;
-        default:
-          logger.warn('[App] неизвестный action меню:', item.action);
-      }
+      const route = MENU_ROUTES[item.action];
+      if (route) this.$router.push(route);
+      else logger.warn('[App] неизвестный action меню:', item.action);
     },
   },
 };

@@ -83,9 +83,8 @@ describe('sortParams store module', () => {
       
       expect(dispatch).toHaveBeenCalledWith('updatePayloadData', { param: 'dTemp' }, { root: true });
       expect(commit).toHaveBeenCalledWith('SET_PARAM_TITLE', 'Температура');
-      // В коде нет сохранения paramKey в localStorage, поэтому не проверяем
-      // Проверяем только принудительное обновление
-      expect(commit).toHaveBeenCalledWith('SET_FORCE_UPDATE', expect.any(Number));
+      // Несуществующая мутация SET_FORCE_UPDATE больше не вызывается
+      expect(commit).not.toHaveBeenCalledWith('SET_FORCE_UPDATE', expect.anything());
     });
 
     // ... другие тесты для updateSortKey (rooms, devices, setpoints, reset) — без изменений

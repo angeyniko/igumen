@@ -1,5 +1,63 @@
 # История изменений
 
+## 3.0.0 — 2026-12-19
+
+Перенос функций из проекта homeAutomation: Modbus RTU, уведомления по условиям, режимы работы,
+сценарии (выполняет сервер), свои названия параметров, обновлённый интерфейс. Видео, Telegram,
+редактор устройств Node-RED, журнал сообщений и управление пользователями из интерфейса **не перенесены**.
+
+### ⚠️ Несовместимые изменения
+
+- **Уведомления переделаны.** Списки уведомлений в настройках (`get notifications`, `post addnotifications`,
+  `delnotifications`, `updatenotifications`, файлы `<dID>_notifications.json`) удалены. Уведомление теперь
+  настраивается с плашки параметра (нажатие на иконку) и хранится в `<dID>_notification.json`
+  (`server/docs/notifications.md`). Старые файлы `*_notifications.json` не читаются — их можно удалить.
+- **Временный пароль можно оставить** («Оставить текущий» на экране смены пароля). Запоминается пароль,
+  заданный администратором; «Сбросить пароль» в профиле возвращает к нему и завершает все сессии пользователя.
+- **Профиль доступен с уровня 1**, страница настроек браузера — `/preferences`.
+- Режим устройства (авто / десктоп / мобильный) перенесён из меню шапки на страницу «Настройки».
+
+### Сервер
+
+- **Modbus RTU** (Master/Slave): `modBus/`, `services/modbusRTUBridge.js`, флаг `MODBUS_RTU_ENABLED`
+  (по умолчанию выключен), конфигурация `MODBUS_RTU_CONF` (шаблон `modBus/modbusConf.example.json`,
+  локальный `modbusConf.json` в `.gitignore`). Проверка на виртуальном порту — `node tools/modbusRtuCheck.js`
+  (нужен python3). Описание — `docs/modbus-rtu.md`.
+- **Общий шлюз команд** `services/commandGateway.js`: уставки и системные значения от пользователя и от сценариев
+  проходят одну проверку (`checkSetpointValue`), уходят в мосты Modbus TCP/RTU и записываются в файл.
+- **Уведомления по условиям**: `notificationStore` / `notificationRules` / `notificationService`, `notifyConfig`
+  (`NOTIFICATION_ENABLED`, `NOTIFICATION_CHECK_INTERVAL_MS`, `NOTIFICATION_MAX_ITEMS`). Условия: интервалы
+  значений, периоды времени, режимы; задержка срабатывания; события `post/notificationEvent`.
+- **Режимы работы**: `modeStore` / `modeService` (`get/post modes`), пары взаимоисключения, журнал смен.
+- **Сценарии выполняет сервер**: `scenarioStore` / `scenarioService` (`get/post scenarios`), `scenarioRules`,
+  `scenarioEngine` (`SCENARIO_ENABLED`, `SCENARIO_TICK_MS`). Условия по значениям, времени суток и режимам;
+  действия — уставки, режимы, оповещения (`post/scenarioNotify`); журнал — `get/scenarioLog` (уровень 2).
+- **Свои названия параметров**: `paramTitleService`, `paramNames` (`get/post paramTitles`, изменение — уровень 3).
+- Запросы `modes`, `scenarios`, `notification`, `paramTitles` не пересылаются в NodeRED (`LOCAL_ONLY_POST`).
+- **Пароли**: bcrypt в отдельных потоках (`passwordHasher`, `passwordWorker`) — вход не блокирует сервер;
+  запросы `auth/profile`, `auth/resetOwnPassword`; `loginSuccess` сообщает `serverVersion` и `passwordMinLength`;
+  новые коды `ACCOUNT_DISABLED`, `BUSY`, `NO_DEFAULT_PASSWORD`. `scripts/authAdmin.js` обновлён.
+- `configStore`: `CONFIG_TYPES`, `readFileIfExists`; `authConfig`: таблица уровней новых запросов.
+- Документация механизмов — `server/docs/` (notifications, scenarios, modes, param-titles, modbus-rtu).
+- Зависимости: `modbus-serial`; для разработки — `serialport`. После обновления выполнить `pnpm install`.
+- Новые переменные `conf.env` — см. `conf_example`.
+
+### Клиент
+
+- Плашка параметра: две зоны нажатия (иконка → экран уведомления, значения → уставка), обводка активного
+  уведомления и отметка настроенного; окно непрочитанных уведомлений (`NotificationPopup`).
+- Экраны «Сценарии» (список, шаблоны, редактор, раздел «Журнал» движка) и «Режимы»; строка текущего режима
+  под шапкой; всплывающие оповещения сценариев (`alarm` не закрывается само).
+- Страница «Настройки» (`/preferences`): темы фона (`appearance`, новые фоны `bg-*.webp`), режим устройства,
+  версии приложения и сервера. Профиль: учётная запись, объект, подключение, смена и сброс пароля.
+- Новые модули store: `notifications`, `scenarios`, `modes`, `paramTitles`, `appearance`.
+- `TIMEOUT` и `TOKEN_REVOKED` → выход без `resume` (таймаут бездействия не обходится); `NO_SESSION` → `resume`.
+- Сокет хранится через `markRaw`; после переподключения при временном пароле данные не запрашиваются.
+- Мёртвый код и стили удалены (в т.ч. вызовы несуществующей мутации `SET_FORCE_UPDATE`,
+  167 неиспользуемых CSS-правил, неиспользуемые картинки).
+- `VUE_APP_VERSION` / `VUE_APP_COMMIT` задаёт `vue.config.js`; `VUE_APP_LIM_NOTIFICATION_ITEM` удалён.
+- Правила проекта (`client/claud_rules.md`, `server/rules.md`) обновлены.
+
 ## 2.0.0 — 2026-12-17
 
 Версии сервера и клиента теперь совпадают (клиент: 0.1.1 → 2.0.0, сервер: 1.0.0 → 2.0.0).

@@ -1,18 +1,14 @@
 // src/tests/unit/config.spec.js
 
-// ─── Storage.prototype spy (как в index.spec.js) ─────────────────────────────
+// ─── localStorage в памяти ───────────────────────────────────────────────────
+// Реализации ставятся в beforeEach: resetMocks: true (jest.config.js) стирает их перед каждым тестом.
 const ls = { store: {} };
-beforeAll(() => {
+beforeEach(() => {
+  ls.store = {};
   jest.spyOn(Storage.prototype, 'getItem').mockImplementation((k) => ls.store[k] ?? null);
   jest.spyOn(Storage.prototype, 'setItem').mockImplementation((k, v) => { ls.store[k] = String(v); });
   jest.spyOn(Storage.prototype, 'removeItem').mockImplementation((k) => { delete ls.store[k]; });
   jest.spyOn(Storage.prototype, 'clear').mockImplementation(() => { ls.store = {}; });
-});
-beforeEach(() => {
-  ls.store = {};
-  Storage.prototype.getItem.mockClear();
-  Storage.prototype.setItem.mockClear();
-  Storage.prototype.removeItem.mockClear();
 });
 afterAll(() => jest.restoreAllMocks());
 
@@ -28,7 +24,7 @@ jest.mock('@/store/modules/logger', () => ({
 // Jest вызывает mockReset() перед каждым тестом и стирает имплементацию —
 // функция начинает возвращать undefined. Обычная функция resetMocks не трогает.
 //
-// Мутации UPDATE_CONFIG_VALUE, UPDATE_SCHEDULE_VALUE, UPDATE_NOTIFICATION_VALUE
+// Мутации UPDATE_CONFIG_VALUE, UPDATE_SCHEDULE_VALUE
 // используют nowMoscow() для lastUpdate/updatedAt — тесты проверяют
 // что записывается именно возвращаемое значение этой функции.
 jest.mock('@/utils/timeUtils', () => ({
@@ -95,12 +91,6 @@ describe('Vuex config module', () => {
       expect(state.schedules['device123']).toEqual(config);
     });
 
-    it('SET_NOTIFICATION сохраняет уведомления по dID', () => {
-      const config = { room1: { temp: [{ id: 1, value: 25 }] } };
-      configModule.mutations.SET_NOTIFICATION(state, { name: 'device123', config });
-      expect(state.notifications['device123']).toEqual(config);
-    });
-
     it('SET_STATISTIC сохраняет статистику по dID', () => {
       const config = { room1: { temp: [{ id: 1 }] } };
       configModule.mutations.SET_STATISTIC(state, { name: 'device123', config });
@@ -118,16 +108,23 @@ describe('Vuex config module', () => {
       expect(state.error).toBe(error);
     });
 
-    it('SET_DEVICE_MODE сохраняет явный выбор в localStorage', () => {
+    it('SET_DEVICE_MODE запоминает выбор; auto — удаляет сохранённый', () => {
       configModule.mutations.SET_DEVICE_MODE(state, 'mobile');
       expect(state.deviceMode).toBe('mobile');
-      expect(localStorage.setItem).toHaveBeenCalledWith(expect.any(String), 'mobile');
-    });
-
-    it('SET_DEVICE_MODE auto удаляет выбор из localStorage', () => {
+      expect(localStorage.getItem('deviceMode')).toBe('mobile');
       configModule.mutations.SET_DEVICE_MODE(state, 'auto');
       expect(state.deviceMode).toBe('auto');
-      expect(localStorage.removeItem).toHaveBeenCalled();
+      expect(localStorage.getItem('deviceMode')).toBeNull();
+    });
+
+    it('SET_AUTO_MOBILE приводит значение к boolean', () => {
+      configModule.mutations.SET_AUTO_MOBILE(state, 1);
+      expect(state.autoMobile).toBe(true);
+    });
+
+    it('SET_DEVICE_TYPE обновляет deviceType', () => {
+      configModule.mutations.SET_DEVICE_TYPE(state, 'tablet');
+      expect(state.deviceType).toBe('tablet');
     });
 
     // ── UPDATE_CONFIG_VALUE ───────────────────────────────────────────────────
@@ -162,12 +159,29 @@ describe('Vuex config module', () => {
       expect(state.configs['unknown']).toBeUndefined();
     });
 
-    it('UPDATE_CONFIG_VALUE игнорирует вызов если комната не найдена', () => {
-      state.configs['device123'] = {};
+    it('UPDATE_CONFIG_VALUE создаёт новую комнату (устройство добавлено при открытом приложении)', () => {
+      state.configs['device123'] = { init: {}, room01: { id: 0, title: 'Кухня' } };
       configModule.mutations.UPDATE_CONFIG_VALUE(state, {
-        dID: 'device123', room: 'roomX', type: 'sensors', name: 'temp1', value: 42,
+        dID: 'device123', room: 'room02', type: 'sensors', name: 'dTemp02', value: 61.5, title: 'Баня', group: 'Двор',
       });
-      expect(state.configs['device123']['roomX']).toBeUndefined();
+      expect(state.configs['device123'].room02).toEqual({
+        id: 1, title: 'Баня', group: 'Двор',
+        sensors: { dTemp02: { value: 61.5, lastUpdate: 'MOCKED_TIMESTAMP' } },
+      });
+      configModule.mutations.UPDATE_CONFIG_VALUE(state, {
+        dID: 'device123', room: 'room03', type: 'sensors', name: 'dTemp03', value: 1,
+      });
+      expect(state.configs['device123'].room03.title).toBe('Комната-room03');
+    });
+
+    it('UPDATE_CONFIG_VALUE игнорирует недопустимое имя комнаты', () => {
+      state.configs['device123'] = {};
+      for (const room of ['init', '__proto__', 'x', undefined]) {
+        configModule.mutations.UPDATE_CONFIG_VALUE(state, {
+          dID: 'device123', room, type: 'sensors', name: 'temp1', value: 42,
+        });
+      }
+      expect(Object.keys(state.configs['device123'])).toEqual([]);
     });
 
     // ── UPDATE_SCHEDULE_VALUE ─────────────────────────────────────────────────
@@ -202,25 +216,6 @@ describe('Vuex config module', () => {
       expect(state.schedules['device123'].room1.temp[0].startTime).toBe('07:00');
     });
 
-    // ── UPDATE_NOTIFICATION_VALUE ─────────────────────────────────────────────
-
-    it('UPDATE_NOTIFICATION_VALUE обновляет поле уведомления по id', () => {
-      state.notifications['device123'] = {
-        room1: { temp: [{ id: 1, value: 20 }] },
-      };
-      configModule.mutations.UPDATE_NOTIFICATION_VALUE(state, {
-        dID: 'device123', room: 'room1', param: 'temp', id: 1, title: 'value', value: 25,
-      });
-      expect(state.notifications['device123'].room1.temp[0].value).toBe(25);
-      expect(state.notifications['device123'].room1.temp[0].updatedAt).toBe('MOCKED_TIMESTAMP');
-    });
-
-    it('UPDATE_NOTIFICATION_VALUE ничего не делает если dID не найден', () => {
-      configModule.mutations.UPDATE_NOTIFICATION_VALUE(state, {
-        dID: 'unknown', room: 'room1', param: 'temp', id: 1, title: 'value', value: 25,
-      });
-      expect(state.notifications['unknown']).toBeUndefined();
-    });
   });
 
 
@@ -251,7 +246,7 @@ describe('Vuex config module', () => {
       expect(configModule.getters.error(state)).toBe(error);
     });
 
-    it('getConfig возвращает конфиг по dID или пустой объект', () => {
+    it('getConfig возвращает конфиг по dID, для неизвестного — {}', () => {
       state.configs['device123'] = { room1: {} };
       expect(configModule.getters.getConfig(state)('device123')).toEqual({ room1: {} });
       expect(configModule.getters.getConfig(state)('unknown')).toEqual({});
@@ -267,18 +262,21 @@ describe('Vuex config module', () => {
       expect(configModule.getters.allParams(state)).toEqual(['temp', 'humidity']);
     });
 
-    it('getConfigList возвращает список настроек по типу и dID', () => {
-      state.schedules = { d1: { room01: { dTemp01: [{ id: 1 }] } } };
-      expect(configModule.getters.getConfigList(state)('schedules', 'd1')).toEqual(state.schedules.d1);
-      expect(configModule.getters.getConfigList(state)('schedules', 'd2')).toBeUndefined();
+    it.each([
+      ['auto', true, true],
+      ['auto', false, false],
+      ['mobile', false, true],
+      ['desktop', true, false],
+    ])('isMobile: режим %s, автоопределение %s → %s (явный выбор важнее)', (deviceMode, autoMobile, expected) => {
+      Object.assign(state, { deviceMode, autoMobile });
+      const isMobile = configModule.getters.isMobile(state);
+      expect(isMobile).toBe(expected);
+      expect(configModule.getters.getMobile(state, { isMobile })).toBe(expected);
     });
 
-    it('isMobile: явный выбор важнее автоопределения', () => {
-      state.autoMobile = true;
-      state.deviceMode = 'desktop';
-      expect(configModule.getters.isMobile(state)).toBe(false);
-      state.deviceMode = 'auto';
-      expect(configModule.getters.isMobile(state)).toBe(true);
+    it('getDeviceType возвращает тип устройства', () => {
+      state.deviceType = 'phone';
+      expect(configModule.getters.getDeviceType(state)).toBe('phone');
     });
   });
 
@@ -348,19 +346,6 @@ describe('Vuex config module', () => {
       });
     });
 
-    it('handleConfigResponse type=notifications: коммитит SET_NOTIFICATION', async () => {
-      const response = {
-        name: 'device123',
-        request: 'notifications',
-        payload: { room1: { temp: [] } },
-      };
-      await configModule.actions.handleConfigResponse(context, response);
-      expect(context.commit).toHaveBeenCalledWith('SET_NOTIFICATION', {
-        name: 'device123',
-        config: response.payload,
-      });
-    });
-
     it('handleConfigResponse type=statistics: коммитит SET_STATISTIC', async () => {
       const response = {
         name: 'device123',
@@ -417,34 +402,34 @@ describe('Vuex config module', () => {
 
     // ── requestConfig ─────────────────────────────────────────────────────────
 
-    it('requestConfig: конфиг уже есть — возвращает его без запроса', async () => {
+    it('requestConfig: конфиг уже загружен — возвращается без запроса к серверу', async () => {
       context.state.configs['device123'] = { room1: { sensors: { temp1: { value: 22 } } } };
       const result = await configModule.actions.requestConfig(context, 'device123');
       expect(context.dispatch).not.toHaveBeenCalled();
-      expect(result).toEqual(context.state.configs['device123']);
+      expect(result).toBe(context.state.configs['device123']);
     });
 
-    it('requestConfig: отправляет запрос и ждёт ответа сервера', async () => {
+    it('requestConfig: отправляет get/config и ждёт ответа; повторный вызов не шлёт второй запрос', async () => {
       const config = { room1: { sensors: { temp1: { value: 22 } } } };
-      const pending = configModule.actions.requestConfig(context, 'device124');
-      const second = configModule.actions.requestConfig(context, 'device124');
+      const first = configModule.actions.requestConfig(context, 'dev-wait');
+      const second = configModule.actions.requestConfig(context, 'dev-wait');
       await Promise.resolve();
-
       expect(context.dispatch).toHaveBeenCalledTimes(1);
       expect(context.dispatch).toHaveBeenCalledWith(
         'websocket/send',
-        { type: 'get', request: 'config', name: 'device124' },
+        { type: 'get', request: 'config', name: 'dev-wait' },
         { root: true }
       );
-
-      await configModule.actions.handleConfigResponse(context, { request: 'config', name: 'device124', payload: config });
-      await expect(pending).resolves.toEqual(config);
-      await expect(second).resolves.toEqual(config);
+      // ответ сервера
+      await configModule.actions.handleConfigResponse(context, { request: 'config', name: 'dev-wait', payload: config });
+      await expect(first).resolves.toBe(config);
+      await expect(second).resolves.toBe(config);
+      expect(context.commit).toHaveBeenCalledWith('SET_CONFIG', { name: 'dev-wait', config });
     });
 
-    it('requestConfig: ошибка отправки отклоняет промис', async () => {
-      context.dispatch.mockRejectedValueOnce(new Error('NO_CONNECTION'));
-      await expect(configModule.actions.requestConfig(context, 'device125')).rejects.toThrow('NO_CONNECTION');
+    it('requestConfig: ошибка отправки — промис отклоняется', async () => {
+      context.dispatch.mockRejectedValueOnce(new Error('Нет соединения'));
+      await expect(configModule.actions.requestConfig(context, 'dev-fail')).rejects.toThrow('Нет соединения');
     });
 
     // ── handleValueUpdate ─────────────────────────────────────────────────────
@@ -487,20 +472,6 @@ describe('Vuex config module', () => {
           id:     1,
           title:  'value',
           value:  22,
-        });
-      });
-
-      it('type=notifications: коммитит UPDATE_NOTIFICATION_VALUE', async () => {
-        await configModule.actions.handleValueUpdate(context, {
-          dID: 'device123', payload: {}, type: 'notifications',
-        });
-        expect(context.commit).toHaveBeenCalledWith('UPDATE_NOTIFICATION_VALUE', {
-          dID:   'device123',
-          room:  'room1',
-          param: 'temp',
-          id:    1,
-          title: 'value',
-          value: 22,
         });
       });
 
@@ -561,15 +532,59 @@ describe('Vuex config module', () => {
         expect(context.commit).not.toHaveBeenCalled();
       });
  
-      it('type=sensors: name и value равны undefined если поля отсутствуют в payload', async () => {
+      it('type=sensors без item_name: значение не обновляется', async () => {
         await configModule.actions.handleValueUpdate(context, {
           dID:     'device123',
           payload: { room: 'room1' }, // нет item_name и item_value
           type:    'sensors',
         });
+        expect(context.commit).not.toHaveBeenCalled();
+      });
+
+      it.each(['system', 'setpoints', 'actuators'])(
+        'push раздела %s с item_name/item_value обновляет этот раздел', async (type) => {
+          await configModule.actions.handleValueUpdate(context, {
+            dID: 'device123', type, payload: { room: 'room01', item_name: 'dMode07', item_value: 2 },
+          });
+          expect(context.commit).toHaveBeenCalledWith('UPDATE_CONFIG_VALUE', {
+            dID: 'device123', room: 'room01', type, name: 'dMode07', value: 2,
+          });
+        },
+      );
+
+      it('логическое значение false из push не теряется', async () => {
+        await configModule.actions.handleValueUpdate(context, {
+          dID: 'device123', type: 'system', payload: { room: 'common', item_name: 'dStatus02', item_value: false },
+        });
+        expect(context.commit).toHaveBeenCalledWith('UPDATE_CONFIG_VALUE', expect.objectContaining({ value: false }));
+      });
+
+      it('уставка, пересланная с другой вкладки, обновляется по setKey из сообщения, а не по своему выбору', async () => {
+        await configModule.actions.handleValueUpdate(context, {
+          dID: 'device123', type: 'setpoints',
+          payload: { room: 'room02', setKey: 'sTemp02', key: 'Temp', value: 21 },
+        });
+        expect(context.commit).toHaveBeenCalledWith('UPDATE_CONFIG_VALUE', {
+          dID: 'device123', room: 'room02', type: 'setpoints', name: 'sTemp02', value: 21,
+        });
+      });
+
+      it('push работает без менеджера уставок (до входа в экран уставки)', async () => {
+        context.rootGetters.getSetpointsManager = null;
+        await configModule.actions.handleValueUpdate(context, {
+          dID: 'device123', type: 'system', payload: { room: 'room01', item_name: 'dFanSp08', item_value: 3 },
+        });
+        expect(context.commit).toHaveBeenCalledWith('UPDATE_CONFIG_VALUE', expect.objectContaining({ name: 'dFanSp08' }));
+      });
+
+      it('локальная правка уставки пишет в полный ключ setKey выбранного элемента', async () => {
+        settingsData.payload.setKey = 'sTemp01';
+        settingsData.payload.key = 'Temp';
+        await configModule.actions.handleValueUpdate(context, {
+          dID: 'device123', type: 'setpoints', payload: { room: 'room01', param: 'dTemp01', value: 23.5 },
+        });
         expect(context.commit).toHaveBeenCalledWith('UPDATE_CONFIG_VALUE', expect.objectContaining({
-          name:  undefined,
-          value: undefined,
+          name: 'sTemp01', value: 23.5,
         }));
       });
 
@@ -600,15 +615,76 @@ describe('Vuex config module', () => {
     // ── clearKey ─────────────────────────────────────────────────────────────
 
     it('clearKeySync: убирает первый символ и цифры в конце', () => {
-      expect(configModule.getters.clearKeySync()('dTemp01')).toBe('Temp');
+      const clearKey = configModule.getters.clearKeySync();
+      expect(clearKey('dTemp01')).toBe('Temp');
+      expect(clearKey('dHumidity')).toBe('Humidity');
+      expect(clearKey('')).toBe('');
     });
+  });
+});
 
-    it('clearKeySync: ключ без цифр в конце', () => {
-      expect(configModule.getters.clearKeySync()('dHumidity')).toBe('Humidity');
-    });
+describe('Vuex config module: handleServerError', () => {
+  const run = (response) => {
+    const context = { dispatch: jest.fn().mockResolvedValue(undefined) };
+    return configModule.actions.handleServerError(context, response).then(() => context.dispatch);
+  };
 
-    it('clearKeySync: пустой ключ', () => {
-      expect(configModule.getters.clearKeySync()('')).toBe('');
+  it('показывает текст ошибки и перезапрашивает конфигурацию после ошибки записи', async () => {
+    const dispatch = await run({
+      type: 'error', request: 'modbusWriteError', name: 'igumen',
+      payload: { message: 'Тег dTemp01 доступен только для чтения', code: 'READ_ONLY' },
     });
+    expect(dispatch).toHaveBeenCalledWith('popup/show',
+      expect.objectContaining({ message: 'Тег dTemp01 доступен только для чтения', type: 'error' }), { root: true });
+    expect(dispatch).toHaveBeenCalledWith('websocket/send',
+      { type: 'get', request: 'config', name: 'igumen', payload: {} }, { root: true });
+  });
+
+  it.each([
+    ['addScheduleError', 'schedules'],
+    ['updateStatisticsError', 'statistics'],
+  ])('%s перезапрашивает список %s', async (request, configType) => {
+    const dispatch = await run({ type: 'error', request, name: 'igumen', payload: { message: 'x' } });
+    expect(dispatch).toHaveBeenCalledWith('settingsConfig/requestToServer', { configType }, { root: true });
+    expect(dispatch).not.toHaveBeenCalledWith('websocket/send', expect.anything(), { root: true });
+  });
+
+  it('scenariosError: передаётся модулю сценариев, без всплывающего окна и перезапроса config', async () => {
+    const dispatch = await run({ type: 'error', request: 'scenariosError', name: 'igumen', payload: { message: 'Неверный сценарий', code: 'BAD_SCENARIO' } });
+    expect(dispatch).toHaveBeenCalledWith('scenarios/handleError', { message: 'Неверный сценарий', code: 'BAD_SCENARIO' }, { root: true });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('notificationError: текст пользователю и перезапрос config (вместе с ним придут уведомления)', async () => {
+    const dispatch = await run({ type: 'error', request: 'notificationError', name: 'igumen', payload: { message: 'Неверные данные уведомления' } });
+    expect(dispatch).toHaveBeenCalledWith('popup/show',
+      expect.objectContaining({ message: 'Неверные данные уведомления', type: 'error' }), { root: true });
+    expect(dispatch).toHaveBeenCalledWith('websocket/send',
+      { type: 'get', request: 'config', name: 'igumen', payload: {} }, { root: true });
+  });
+
+  it('setpointError (уставка вне пределов): сообщение пользователю', async () => {
+    const dispatch = await run({ type: 'error', request: 'setpointError', name: 'igumen', payload: { message: 'Значение вне пределов', code: 'OUT_OF_RANGE' } });
+    expect(dispatch).toHaveBeenCalledWith('popup/show', expect.objectContaining({ message: 'Значение вне пределов', type: 'error' }), { root: true });
+  });
+
+  it.each(['configError', 'schedulesError'])('ошибка get-запроса (%s) не вызывает перезапрос (нет цикла)', async (request) => {
+    const dispatch = await run({ type: 'error', request, name: 'igumen', payload: { message: 'x' } });
+    expect(dispatch).toHaveBeenCalledTimes(1); // только popup
+  });
+
+  it('configError сразу отклоняет ожидание конфигурации, без таймаута', async () => {
+    jest.useFakeTimers();
+    const context = {
+      state: configModule.state(),
+      dispatch: jest.fn().mockResolvedValue(undefined),
+    };
+    const waiting = configModule.actions.requestConfig(context, 'igumen');
+    await Promise.resolve();
+    await configModule.actions.handleServerError({ dispatch: jest.fn().mockResolvedValue() }, {
+      type: 'error', request: 'configError', name: 'igumen', payload: { message: 'Недопустимый dID', code: 'BAD_DID' },
+    });
+    await expect(waiting).rejects.toMatchObject({ message: 'Недопустимый dID', code: 'BAD_DID' });
+    jest.useRealTimers();
   });
 });

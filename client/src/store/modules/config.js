@@ -1,20 +1,22 @@
 // store/modules/config.js
+import { overlayTitles } from '@/utils/paramTitles';
 import logger from './logger';
 import { nowMoscow } from '@/utils/timeUtils';
 
 const LIMITS = {
   schedules: parseInt(process.env.VUE_APP_LIM_SCHEDULE_ITEM, 10) || 8,
-  notifications: parseInt(process.env.VUE_APP_LIM_NOTIFICATION_ITEM, 10) || 6,
   statistics: parseInt(process.env.VUE_APP_LIM_STATISTIC_ITEM, 10) || 1,
 };
 
 // Допустимые значения typeSettingsKey. Раньше по умолчанию использовалось
 // 'schedule' (без «s») — оно не совпадало ни с одним ключом экрана настроек,
 // и экран открывался пустым.
-const SETTINGS_TYPES = ['schedules', 'notifications', 'statistics'];
+const SETTINGS_TYPES = ['schedules', 'statistics'];
 const normalizeSettingsType = (t) => (SETTINGS_TYPES.includes(t) ? t : 'schedules');
 
 const CONFIG_TIMEOUT = 10000;
+// Ошибки get-запросов данных: после них данные не перезапрашиваются
+const GET_ERRORS = new Set(['configError', ...SETTINGS_TYPES.map((t) => `${t}Error`)]);
 // 'common' — общие настройки (вкладка «Общие настройки»), не комната
 const SERVICE_ROOM_KEYS = new Set(['init', 'newConfigID', 'password', 'common']);
 const ROOM_EXCLUDED_SECTIONS = ['init', 'id', 'group', 'title', 'setpoints', '_meta'];
@@ -54,6 +56,15 @@ function detectAutoMobile() {
   return coarse.matches || (uaMobile && !(fine && fine.matches));
 }
 
+function detectDeviceType() {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  if (!detectAutoMobile()) return 'desktop';
+  const isTablet = /Tablet|iPad/i.test(ua)
+    || (window.innerWidth >= 1024 && window.innerHeight >= 900)
+    || Math.min(window.innerWidth, window.innerHeight) >= 600;
+  return isTablet ? 'tablet' : 'phone';
+}
+
 let deviceWatchStarted = false;
 
 // Ожидающие загрузки конфигурации: dID → { promise, resolve, reject, timer }
@@ -87,9 +98,9 @@ export default {
   namespaced: true,
 
   state: () => ({
-    configs: {},        // конфигурация по dID
+    configs: {},        // конфигурация по dID (со своими названиями параметров — paramTitles)
+    paramTitles: {},    // свои названия параметров по dID: { "<room>|<section>|<item>": title }
     schedules: {},      // расписания по dID
-    notifications: {},  // уведомления по dID
     statistics: {},     // аналитика по dID
     allRooms: [],
     allParams: [],
@@ -99,13 +110,20 @@ export default {
     error: null,
     deviceMode: readDeviceMode(),         // выбор пользователя: 'auto' | 'mobile' | 'desktop'
     autoMobile: detectAutoMobile(),       // результат автоопределения
+    deviceType: detectDeviceType(),       // 'desktop' | 'tablet' | 'phone'
     typeSettingsKey: normalizeSettingsType(readStorage('typeSettingsKey')),
   }),
 
   mutations: {
-    SET_CONFIG(state, { name, config }) { state.configs[name] = config; },
+    SET_CONFIG(state, { name, config }) {
+      state.configs[name] = overlayTitles(config, state.paramTitles[name]);
+    },
+    // Свои названия параметров пришли или изменились — наложить на конфигурацию (utils/paramTitles.js)
+    SET_PARAM_TITLES(state, { dID, items }) {
+      state.paramTitles[dID] = items || {};
+      if (state.configs[dID]) overlayTitles(state.configs[dID], state.paramTitles[dID]);
+    },
     SET_SCHEDULE(state, { name, config }) { state.schedules[name] = config; },
-    SET_NOTIFICATION(state, { name, config }) { state.notifications[name] = config; },
     SET_STATISTIC(state, { name, config }) { state.statistics[name] = config; },
 
     SET_ALL_ROOMS(state, rooms) { state.allRooms = rooms; },
@@ -116,8 +134,8 @@ export default {
     // Сброс при выходе: данные предыдущего пользователя не должны оставаться в памяти
     RESET(state) {
       state.configs = {};
+      state.paramTitles = {};
       state.schedules = {};
-      state.notifications = {};
       state.statistics = {};
       state.allRooms = [];
       state.allParams = [];
@@ -129,16 +147,27 @@ export default {
       configWaiters.clear();
     },
 
-    UPDATE_CONFIG_VALUE(state, { dID, room, type, name, value }) {
+    UPDATE_CONFIG_VALUE(state, { dID, room, type, name, value, title, group }) {
       const config = state.configs[dID];
       if (!config) {
         logger.error(`[config] - UPDATE_CONFIG_VALUE - dID ${dID} не найден`);
         return;
       }
-      const roomObj = config[room];
+      let roomObj = config[room];
       if (!roomObj) {
-        logger.error(`[config] - UPDATE_CONFIG_VALUE - комната ${room} не найдена`);
-        return;
+        // Новая комната (устройство добавлено, пока приложение открыто): сервер создал её
+        // при первом значении — создаём и здесь, как сервер, чтобы значение не терялось до перезагрузки
+        if (!room || typeof room !== 'string' || !/^(room\w+|common)$/.test(room)) {
+          logger.error(`[config] - UPDATE_CONFIG_VALUE - комната ${room} не найдена`);
+          return;
+        }
+        roomObj = {
+          id: Object.keys(config).filter((k) => k.startsWith('room')).length,
+          title: title || `Комната-${room}`,
+          group: group || '',
+        };
+        config[room] = roomObj;
+        logger.info(`[config] - новая комната ${room} (${roomObj.title})`);
       }
       if (!name) {
         logger.warn('[config] - UPDATE_CONFIG_VALUE - не указано имя элемента', { room, type });
@@ -159,11 +188,6 @@ export default {
     UPDATE_SCHEDULE_VALUE(state, args) {
       if (!patchListItem(state.schedules, args)) {
         logger.dev('[config] - UPDATE_SCHEDULE_VALUE - элемент не найден', args);
-      }
-    },
-    UPDATE_NOTIFICATION_VALUE(state, args) {
-      if (!patchListItem(state.notifications, args)) {
-        logger.dev('[config] - UPDATE_NOTIFICATION_VALUE - элемент не найден', args);
       }
     },
     UPDATE_STATISTIC_VALUE(state, args) {
@@ -200,6 +224,7 @@ export default {
       } catch (e) { logger.warn('[config] localStorage:', e.message); }
     },
     SET_AUTO_MOBILE(state, value) { state.autoMobile = !!value; },
+    SET_DEVICE_TYPE(state, deviceType) { state.deviceType = deviceType; },
     SET_TYPE_SETTINGS_ITEM(state, type) {
       const normalized = normalizeSettingsType(type);
       writeStorage('typeSettingsKey', normalized);
@@ -236,6 +261,7 @@ export default {
 
       const refresh = () => {
         commit('SET_AUTO_MOBILE', detectAutoMobile());
+        commit('SET_DEVICE_TYPE', detectDeviceType());
       };
       refresh();
 
@@ -343,10 +369,60 @@ export default {
         }
         if (type === 'schedules') commit('SET_SCHEDULE', { name: dID, config });
         else if (type === 'statistics') commit('SET_STATISTIC', { name: dID, config });
-        else if (type === 'notifications') commit('SET_NOTIFICATION', { name: dID, config });
       } catch (error) {
         logger.error('[config] - handleConfigResponse:', error);
         throw error;
+      }
+    },
+
+    // Ответ сервера type: 'error' (кроме auth и accessError — их разбирают websocket/auth).
+    // Формат: { request: '<действие>Error', name: dID, payload: { message, code? } }.
+    // Показываем текст пользователю и перезапрашиваем затронутые данные: значение на экране
+    // уже изменено оптимистично, а сервер или устройство его не приняли.
+    async handleServerError({ dispatch }, response) {
+      const request = String(response?.request || 'error');
+      const message = response?.payload?.message || 'Ошибка на сервере';
+      const dID = response?.name;
+      logger.warn(`[config] - handleServerError - ${request}:`, response?.payload?.code || '', message);
+
+      // Ошибка get-запроса конфигурации: не ждём таймаут CONFIG_TIMEOUT
+      if (request === 'configError' && configWaiters.has(dID)) {
+        const waiter = configWaiters.get(dID);
+        clearTimeout(waiter.timer);
+        configWaiters.delete(dID);
+        const error = new Error(message);
+        error.code = response?.payload?.code;
+        waiter.reject(error);
+      }
+
+      // Ошибку правки сценария показывает редактор (ждёт ответа); модуль сам перезапросит сценарии
+      if (request === 'scenariosError') {
+        await dispatch('scenarios/handleError', response.payload || {}, { root: true });
+        return;
+      }
+      if (request === 'modesError') {
+        await dispatch('modes/handleError', response.payload || {}, { root: true });
+        return;
+      }
+      if (request === 'paramTitlesError') {
+        await dispatch('paramTitles/handleError', response.payload || {}, { root: true });
+        return;
+      }
+      dispatch('popup/show', { message, type: 'error', duration: 3000 }, { root: true });
+
+      // Ошибка самого get-запроса: перезапрос снова вернул бы ошибку (бесконечный цикл)
+      if (GET_ERRORS.has(request)) return;
+
+      const lower = request.toLowerCase();
+      const listType = SETTINGS_TYPES.find((t) => lower.includes(t.slice(0, -1)));
+      try {
+        if (listType) {
+          await dispatch('settingsConfig/requestToServer', { configType: listType }, { root: true });
+        } else if (dID) {
+          await dispatch('websocket/send', { type: 'get', request: 'config', name: dID, payload: {} }, { root: true });
+        }
+      } catch (e) {
+        logger.error('[config] - handleServerError - перезапрос данных:', e.message);
       }
     },
 
@@ -418,18 +494,32 @@ export default {
         return;
       }
 
-      if (type === 'sensors') {
+      // Push значения элемента конфигурации: sensors, system, setpoints и любой другой раздел.
+      // Формат Modbus TCP / RTU: { room, item_name, item_value }. Раньше обрабатывались только
+      // sensors и setpoints — значения system (статусы, режимы) обновлялись лишь с полным конфигом.
+      if (!SETTINGS_TYPES.includes(type) && payload.item_name) {
         commit('UPDATE_CONFIG_VALUE', {
           dID,
           room: payload.room ?? settingsData?.payload?.room,
           type,
           name: payload.item_name,
-          value: payload.item_value,
+          value: payload.item_value ?? payload.value,
+          title: payload.title,
+          group: payload.group,
         });
         return;
       }
 
-      // Всё ниже работает от выбранного пользователем элемента (settingsData)
+      // Уставка, пересланная сервером от другого клиента того же dID: { room, setKey, value }.
+      // Ключ берём из сообщения — не из собственного выбора (иначе обновилась бы не та уставка).
+      if (type === 'setpoints' && payload.setKey) {
+        commit('UPDATE_CONFIG_VALUE', {
+          dID, room: payload.room, type, name: payload.setKey, value: payload.value,
+        });
+        return;
+      }
+
+      // Всё ниже — локальная правка выбранного пользователем элемента (settingsData)
       if (!settingsData) {
         logger.warn('[config] - handleValueUpdate - settingsData не инициализирован, тип:', type);
         return;
@@ -441,9 +531,10 @@ export default {
           dID,
           room: payload.room ?? sp.room,
           type,
-          name: payload.item_name ?? `s${sp.key}`,
+          // setKey — полный ключ ('sTemp01'); 's' + key ('sTemp') — запасной вариант
+          name: sp.setKey || `s${sp.key}`,
           // ?? вместо ||: значения 0 и false — валидные уставки
-          value: payload.item_value ?? payload.value ?? sp.value,
+          value: payload.value ?? sp.value,
         });
         return;
       }
@@ -457,7 +548,6 @@ export default {
         value: sp.value,
       };
       if (type === 'schedules') commit('UPDATE_SCHEDULE_VALUE', { ...listArgs, config: sp.config });
-      else if (type === 'notifications') commit('UPDATE_NOTIFICATION_VALUE', listArgs);
       else if (type === 'statistics') commit('UPDATE_STATISTIC_VALUE', listArgs);
     },
 
@@ -522,6 +612,23 @@ export default {
       logger.info('[config] - updateSetpointServer - отправлено на сервер');
     },
 
+    // Отправка пользовательской конфигурации на сервер
+    async userConfigRequest({ dispatch, rootGetters }, { configData, isEdit }) {
+      const dID = rootGetters['dID'];
+      if (!dID) throw new Error('dID не определён');
+
+      const request = isEdit ? 'userConfigEdit' : 'userConfigRequest';
+      // Не логируем configData: внутри лежит пароль
+      logger.info('[config] - userConfigRequest - отправка:', request, 'dID:', dID);
+
+      await dispatch('websocket/send', {
+        type: 'post',
+        request,
+        name: dID,
+        payload: configData,
+      }, { root: true });
+    },
+
     checkLimitBeforeAdd({ rootState, rootGetters }, configType) {
       const denied = { allowed: false, limit: 0, current: 0 };
       if (!SETTINGS_TYPES.includes(configType)) return denied;
@@ -552,7 +659,7 @@ export default {
       return key.slice(1).replace(/\d+$/, '');
     },
     getConfig: (state) => (name) => state.configs[name] || {},
-    // Список элементов настроек: configName = 'schedules' | 'notifications' | 'statistics'
+    // Список элементов настроек: configName = 'schedules' | 'statistics'
     getConfigList: (state) => (configName, dID) => state[configName]?.[dID],
     isLoading: (state) => state.loading,
     error: (state) => state.error,
@@ -563,5 +670,7 @@ export default {
     deviceMode: (state) => state.deviceMode,
     // Итоговый режим: явный выбор пользователя важнее автоопределения
     isMobile: (state) => (state.deviceMode === 'auto' ? state.autoMobile : state.deviceMode === 'mobile'),
+    getMobile: (state, getters) => getters.isMobile,
+    getDeviceType: (state) => state.deviceType,
   },
 };
