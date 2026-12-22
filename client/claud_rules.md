@@ -817,6 +817,7 @@ src/tests/unit/            ← все спеки в одной папке, бе�
 ```
 src/tests/integration/     ← связка клиент ↔ сервер (pnpm test:integration, jest.integration.config.js)
   clientServer.spec.js     ← настоящий store против настоящего сервера (server/tests/helpers/testServer.js)
+  modbusClientServer.spec.js ← устройство Modbus TCP (эмулятор server/tests/helpers/modbusSlaveMock.js) ⇄ сервер ⇄ store
 ```
 
 Интеграционные тесты запускают `../server/serverapp.js` отдельным процессом (свободные порты, временный DATA_DIR) —

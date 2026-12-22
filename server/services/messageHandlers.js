@@ -269,6 +269,9 @@ const handleGet = async (clientId, data) => {
 
   try {
     if (GET_CONFIGS.has(request)) {
+      // Значения из очереди (NodeRED / Modbus) — в файл до чтения: иначе окно получит устаревшие данные.
+      // require здесь: messageStore сам зависит от этого модуля
+      if (request === 'config') await require('./messageStore.js').flushClientQueue(dID);
       const { data: configData } = await readFileSafely(dID, request);
       sendResponse(request, configData);
       // Вместе с общей конфигурацией — уведомления и их статусы

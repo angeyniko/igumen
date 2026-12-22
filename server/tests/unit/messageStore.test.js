@@ -75,3 +75,34 @@ test('ошибка одного сообщения не мешает обраб�
   expect(keys).toHaveLength(1);
   expect(keys[0]).toContain('bad');
 });
+
+describe('flushClientQueue — дозапись перед выдачей конфигурации', () => {
+  test('пишет накопленное сразу, без ожидания таймера', async () => {
+    handlePostNodeRED.mockResolvedValue('ok');
+    store.addMessageToQueue('d1', msg(5));
+    await store.flushClientQueue('d1');
+    expect(handlePostNodeRED).toHaveBeenCalledWith('d1', expect.objectContaining({ payload: expect.objectContaining({ item_value: 5 }) }));
+    expect(store.messageQueue.has('d1')).toBe(false);
+  });
+
+  test('ждёт идущий разбор и дописывает значение, пришедшее во время него', async () => {
+    let release;
+    handlePostNodeRED
+      .mockImplementationOnce(() => new Promise((r) => { release = () => r('ok'); }))
+      .mockResolvedValue('ok');
+    store.addMessageToQueue('d1', msg(1));
+    const timerRun = store.processAllQueues();      // разбор по таймеру завис на записи
+    await Promise.resolve();
+    store.addMessageToQueue('d1', msg(2));          // новое значение во время записи
+    const flushed = store.flushClientQueue('d1');
+    release();
+    await Promise.all([timerRun, flushed]);
+    expect(handlePostNodeRED).toHaveBeenLastCalledWith('d1', expect.objectContaining({ payload: expect.objectContaining({ item_value: 2 }) }));
+    expect(store.messageQueue.has('d1')).toBe(false);
+  });
+
+  test('пустая очередь — ничего не делает', async () => {
+    await store.flushClientQueue('nobody');
+    expect(handlePostNodeRED).not.toHaveBeenCalled();
+  });
+});

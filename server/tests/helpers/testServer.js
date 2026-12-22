@@ -8,7 +8,8 @@
 //   srv.cleanup()        — удалить временный каталог
 //
 // Порты свободные (выбираются случайно), Modbus TCP/RTU выключены, NodeRED включён (через его порт тест
-// присылает значения датчиков, как это делает NodeRED), таймеры очереди значений, уведомлений и сценариев — 1 с.
+// присылает значения датчиков, как это делает NodeRED), таймеры уведомлений и сценариев — 1 с. Очередь значений
+// на диск разбирается как в работе — раз в 15 с: данные должны быть актуальны и до её разбора.
 // Пользователи заводятся tests/helpers/seedUsers.js, конфигурации <dID>.json кладутся в DATA_DIR до старта.
 'use strict';
 
@@ -66,7 +67,6 @@ async function startTestServer({ users = [], configs = {}, files = {}, env = {} 
     NOTIFICATION_CHECK_INTERVAL_MS: '1000',
     SCENARIO_ENABLED: 'true',
     SCENARIO_TICK_MS: '1000',
-    QUEUE_PROCESS_INTERVAL_MS: '1000',
     ...env,
   };
 

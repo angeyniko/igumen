@@ -247,7 +247,10 @@ describe('данные NodeRED', () => {
     const msg = await c.expect((m) => m.type === 'post' && m.request === 'sensors' && m.payload?.item_value === 23.5);
     expect(msg.payload).toMatchObject({ room: 'room01', item_name: 'dTemp01' });
     await stranger.expectNone((m) => m.request === 'sensors', 300);
-    await waitForFile(() => srv.readJson(`${DID}.json`)?.room01?.sensors?.dTemp01?.value === 23.5);
+    // Очередь на диск разбирается раз в 15 с, но выдача конфигурации её дописывает
+    const cfg = await c.request(get('config'), is('response', 'config'));
+    expect(cfg.payload.room01.sensors.dTemp01.value).toBe(23.5);
+    expect(srv.readJson(`${DID}.json`).room01.sensors.dTemp01.value).toBe(23.5);
   });
 });
 

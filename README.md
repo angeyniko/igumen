@@ -112,7 +112,11 @@ pnpm build                      # сборка в client/dist (приложен�
 во временном каталоге (`server/tests/helpers/testServer.js`):
 `server/tests/integration/dashboard.integration.js` проверяет протокол WebSocket целиком,
 `client/src/tests/integration/clientServer.spec.js` — что настоящий store приложения работает с этим
-сервером. Для клиентских интеграционных тестов нужны установленные зависимости сервера.
+сервером. Обмен с устройствами Modbus TCP проверяется так же, с эмулятором устройства
+(`server/tests/helpers/modbusSlaveMock.js`): `server/tests/integration/modbusDashboard.integration.js`
+(устройство ⇄ сервер ⇄ протокол приложения) и `client/src/tests/integration/modbusClientServer.spec.js`
+(устройство ⇄ сервер ⇄ store приложения). Для клиентских интеграционных тестов нужны установленные
+зависимости сервера.
 
 ## Документация
 

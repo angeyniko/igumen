@@ -237,7 +237,12 @@ function get() {
     const { readFileIfExists } = require('./configStore');
     instance = createNotificationService({
       store: require('./notificationStore.js').createNotificationStore(),
-      readConfig: async (dID) => (await readFileIfExists(dID, 'config'))?.data || {},
+      // Значения из очереди NodeRED / Modbus — в файл до проверки: иначе уведомление ждало бы разбора
+      // очереди по таймеру (QUEUE_PROCESS_INTERVAL_MS) сверх своего интервала проверки
+      readConfig: async (dID) => {
+        await require('./messageStore.js').flushClientQueue(dID);
+        return (await readFileIfExists(dID, 'config'))?.data || {};
+      },
       wsManager: require('../classes/wsManager.js'),
       auth: require('./auth.js'),
       getModes: async (dID) => (await require('./modeStore.js').createModeStore().get(dID)).active,
