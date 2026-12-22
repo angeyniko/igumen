@@ -137,4 +137,17 @@ describe('auth/handleAccessError', () => {
     await auth.actions.handleAccessError(ctx, { code, message });
     expect(ctx.dispatch).toHaveBeenCalledWith('popup/show', expect.objectContaining({ message, type: 'error' }), { root: true });
   });
+
+  test.each(['modes', 'scenarios', 'paramTitles'])('FORBIDDEN на post/%s: ожидающая правка отклоняется сразу (handleError модуля)', async (request) => {
+    const ctx = makeContext({ resume: () => ({}) });
+    await auth.actions.handleAccessError(ctx, { code: 'FORBIDDEN', message: 'Недостаточно прав', type: 'post', request });
+    expect(ctx.dispatch).toHaveBeenCalledWith(`${request}/handleError`, { code: 'FORBIDDEN', message: 'Недостаточно прав' }, { root: true });
+    expect(ctx.dispatch).not.toHaveBeenCalledWith('popup/show', expect.anything(), expect.anything());
+  });
+
+  test('FORBIDDEN на get/scenarios — просто сообщение (ожидающей правки нет)', async () => {
+    const ctx = makeContext({ resume: () => ({}) });
+    await auth.actions.handleAccessError(ctx, { code: 'FORBIDDEN', type: 'get', request: 'scenarios' });
+    expect(ctx.dispatch).toHaveBeenCalledWith('popup/show', expect.objectContaining({ type: 'error' }), { root: true });
+  });
 });

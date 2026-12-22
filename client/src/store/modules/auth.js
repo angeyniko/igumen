@@ -11,6 +11,8 @@ const SESSION_BOUND_KEYS = ['roomKey', 'paramKey', 'deviceKey', 'setpointKey', '
 
 const MIN_REFRESH_DELAY = 60 * 1000;          // не чаще раза в минуту (защита от кривых часов)
 const MAX_TIMER_DELAY = 2 ** 31 - 1;          // лимит setTimeout
+// post-запросы, ответа на которые ждёт модуль с тем же именем (modes/scenarios/paramTitles handleError)
+const FORBIDDEN_WAITERS = ['modes', 'scenarios', 'paramTitles'];
 const SESSION_ERROR_CODES = ['NO_SESSION', 'TIMEOUT', 'TOKEN_REVOKED'];
 // Ошибки сети — НЕ повод разлогинивать: токен может быть валиден
 const TRANSIENT_CODES = ['TIMEOUT', 'NO_CONNECTION', 'SUPERSEDED'];
@@ -361,6 +363,14 @@ export default {
           router.push('/change-password');
         }
       } else if (code === 'FORBIDDEN' || code === 'FORBIDDEN_DID') {
+        // Правка, которая ждёт ответа (режим, сценарий, название), отклоняется сразу, а не по таймауту;
+        // сообщение покажет тот, кто ждал (или модуль, если ожидания нет)
+        if (payload?.type === 'post' && FORBIDDEN_WAITERS.includes(payload?.request)) {
+          await dispatch(`${payload.request}/handleError`, {
+            code, message: payload?.message || 'Недостаточно прав для этой операции',
+          }, { root: true });
+          return;
+        }
         dispatch('popup/show', {
           message: payload?.message || 'Недостаточно прав для этой операции',
           type: 'error',

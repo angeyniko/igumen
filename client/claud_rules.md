@@ -34,6 +34,11 @@
 Перед коммитом в `main` проверить: `grep '"version"' client/package.json server/package.json` — значения равны и больше
 предыдущего тега. Коммит в `main` с разными версиями или без поднятия версии **не делать**.
 
+**README.md в корне** — описание проекта для людей: состав, возможности, версии, установка, запуск, тесты.
+При каждом выпуске версии (коммит в `main`) обновить в нём текущую версию и таблицу «Версии»; при изменении
+возможностей, состава, требований, команд запуска или тестов, переменных окружения — соответствующие разделы
+(в том же коммите, что и само изменение). `client/README.md` и `server/README.md` только ссылаются на корневой.
+
 ### 1.1 Переменные окружения
 
 | Переменная | Назначение | По умолчанию |
@@ -320,7 +325,8 @@ settingsDataLimits    // limits из settingsData
 `loginError`, `resumeError`, `refreshSuccess`/`refreshError`, `changePasswordSuccess`/`changePasswordError`,
 `profile`/`profileError`, `resetOwnPasswordSuccess`/`resetOwnPasswordError`, `authError`.
 `accessError` с `payload.code`: `NO_SESSION` (→ `resume`, при отказе — разлогин) | `TIMEOUT` (сессия истекла по бездействию) |
-`TOKEN_REVOKED` (→ разлогин сразу, без `resume`: иначе таймаут бездействия обходился бы) | `FORBIDDEN` | `FORBIDDEN_DID` (→ popup) |
+`TOKEN_REVOKED` (→ разлогин сразу, без `resume`: иначе таймаут бездействия обходился бы) | `FORBIDDEN` | `FORBIDDEN_DID` (→ popup;
+для `post/modes`, `post/scenarios`, `post/paramTitles` — `handleError` модуля: ожидающая правка отклоняется сразу, а не по таймауту) |
 `MUST_CHANGE_PASSWORD` (→ переход на `/change-password`, сессия сохраняется).
 Push датчиков: `type:'post', request:'sensors', payload:{ room, item_name, item_value }`.
 Push уведомлений: `post/notificationEvent` (событие ON / сброс OFF); оповещения сценариев: `post/scenarioNotify`
@@ -807,7 +813,18 @@ src/tests/unit/            ← все спеки в одной папке, бе�
 ```
 
 Имя файла = имя модуля (для компонентов — без префикса `App`) + `.spec.js`.
-Перед коммитом: `npx jest`, `npx vue-cli-service lint --no-fix`, сборка.
+
+```
+src/tests/integration/     ← связка клиент ↔ сервер (pnpm test:integration, jest.integration.config.js)
+  clientServer.spec.js     ← настоящий store против настоящего сервера (server/tests/helpers/testServer.js)
+```
+
+Интеграционные тесты запускают `../server/serverapp.js` отдельным процессом (свободные порты, временный DATA_DIR) —
+нужны установленные зависимости сервера. WebSocket в них настоящий (jsdom), без `MockWebSocket`; logger замокан.
+Новый запрос к серверу, новое сообщение от сервера или изменение их формата — **добавить проверку** сюда
+(со стороны клиента) и в `server/tests/integration/dashboard.integration.js` (со стороны протокола).
+
+Перед коммитом: `npx jest`, `pnpm test:integration`, `npx vue-cli-service lint --no-fix`, сборка.
 
 ### 14.3 Структура тест-файла
 

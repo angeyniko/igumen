@@ -62,6 +62,9 @@ MODBUS_RTU_CONF=./modBus/modbusConf.json   # шаблон: modBus/modbusConf.exa
 NOTIFICATION_CHECK_INTERVAL_MS=10000 # как часто проверять условия (не чаще 1000)
 NOTIFICATION_MAX_ITEMS=200           # уведомлений на один dID
 
+# ── Очередь значений NodeRED / Modbus → config-файлы ────────────────────
+QUEUE_PROCESS_INTERVAL_MS=15000      # как часто значения пишутся в <dID>.json, мс (не чаще 1000); уведомления проверяют значения по файлу; при остановке — сразу
+
 # ── Сценарии ────────────────────────────────────────────────────────────
 SCENARIO_TICK_MS=5000                # такт движка: время суток, forSec, stale, задержки (не чаще 1000)
 

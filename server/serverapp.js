@@ -31,7 +31,8 @@ const MODBUS_ENABLED  = String(process.env.MODBUS_ENABLED  ?? 'true').toLowerCas
 const MODBUS_RTU_ENABLED = String(process.env.MODBUS_RTU_ENABLED ?? 'false').toLowerCase() === 'true';
 const SCENARIO_ENABLED = String(process.env.SCENARIO_ENABLED ?? 'true').toLowerCase() === 'true';
 
-const QUEUE_PROCESS_INTERVAL = 15000;
+// Очередь значений NodeRED / Modbus → config-файлы dID (messageStore); от файла зависят уведомления
+const QUEUE_PROCESS_INTERVAL = Math.max(1000, Number(process.env.QUEUE_PROCESS_INTERVAL_MS) || 15000);
 const SESSION_CLEANUP_INTERVAL = 60_000;
 const FORCE_SHUTDOWN_MS = 5000;
 
@@ -360,6 +361,14 @@ async function handleShutdown() {
     if (MODBUS_RTU_ENABLED) {
       modbusRtuBridge.stop();
       safeWrite('✅ Modbus RTU остановлен');
+    }
+
+    // Значения из очереди — в config-файлы до выхода (иначе последние до QUEUE_PROCESS_INTERVAL терялись)
+    try {
+      await processAllQueues();
+      safeWrite('✅ Очередь значений записана');
+    } catch (e) {
+      safeWrite(`⚠️ Очередь значений не записана: ${e.message}`);
     }
 
     try {

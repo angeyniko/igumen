@@ -1,25 +1,4 @@
-# vue-app
-Release v.0.0.2 - 20.11.25
+# Клиент Igumen
 
-## Project setup
-```
-npm install
-```
-
-### Compiles and hot-reloads for development
-```
-npm run serve
-```
-
-### Compiles and minifies for production
-```
-npm run build
-```
-
-### Lints and fixes files
-```
-npm run lint
-```
-
-### Customize configuration
-See [Configuration Reference](https://cli.vuejs.org/config/).
+Описание проекта, версии, установка, запуск и тесты — в [README.md](../README.md) в корне репозитория.
+Архитектура клиента и правила изменений — [claud_rules.md](claud_rules.md).
