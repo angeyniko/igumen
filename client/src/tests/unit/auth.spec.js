@@ -20,7 +20,7 @@ const LOGIN_OK = {
 function makeStore(send = jest.fn().mockResolvedValue(LOGIN_OK)) {
   const resets = {
     session: jest.fn(), config: jest.fn(), notifications: jest.fn(), scenarios: jest.fn(),
-    modes: jest.fn(), paramTitles: jest.fn(), dropdown: jest.fn(),
+    modes: jest.fn(), paramTitles: jest.fn(), dropdown: jest.fn(), logFlush: jest.fn(),
   };
   const store = createStore({
     mutations: { RESET_SESSION_DATA: resets.session },
@@ -34,6 +34,7 @@ function makeStore(send = jest.fn().mockResolvedValue(LOGIN_OK)) {
       paramTitles: { namespaced: true, mutations: { RESET: resets.paramTitles } },
       dropdown: { namespaced: true, actions: { hide: resets.dropdown } },
       popup: { namespaced: true, actions: { show: jest.fn() } },
+      log: { namespaced: true, actions: { flush: resets.logFlush } },
     },
   });
   return { store, send, resets };
@@ -181,4 +182,20 @@ test('loginSuccess: версия сервера и минимальная дли
   await store.dispatch('auth/login', { username: 'u', password: 'p' });
   expect(store.getters['auth/serverVersion']).toBe('3.0.0');
   expect(store.getters['auth/passwordMinLength']).toBe(10);
+});
+
+test('login: сессия подтверждена (confirmedAt), накопленные ошибки уходят в журнал; выход сбрасывает', async () => {
+  const { store, resets } = makeStore();
+  expect(store.getters['auth/confirmedAt']).toBeNull();
+  await store.dispatch('auth/login', { username: 'u', password: 'p' });
+  expect(store.getters['auth/confirmedAt']).toEqual(expect.any(Number));
+  expect(resets.logFlush).toHaveBeenCalled();
+  store.commit('auth/LOGOUT');
+  expect(store.getters['auth/confirmedAt']).toBeNull();
+});
+
+test('RESTORE_AUTH не считается подтверждением сессии сервером', () => {
+  const { store } = makeStore();
+  store.commit('auth/RESTORE_AUTH', { token: 'r', user: { username: 'u' }, dID: 'd', level: 1 });
+  expect(store.getters['auth/confirmedAt']).toBeNull();
 });

@@ -64,3 +64,9 @@ NOTIFICATION_MAX_ITEMS=200           # уведомлений на один dID
 
 # ── Сценарии ────────────────────────────────────────────────────────────
 SCENARIO_TICK_MS=5000                # такт движка: время суток, forSec, stale, задержки (не чаще 1000)
+
+# ── Журнал ошибок приложения (post/clientLog) ───────────────────────────
+# копится в памяти, пишется в файл раз в CLIENT_LOG_FLUSH_SEC
+#CLIENT_LOG_FILE=./configData/logs/client.log   # по умолчанию <DATA_DIR>/logs/client.log
+CLIENT_LOG_FLUSH_SEC=300             # как часто писать на диск, с (15…3600); при остановке сервера — сразу
+CLIENT_LOG_MAX_KB=1024               # больше — файл переименовывается в client.log.1

@@ -15,6 +15,7 @@ const { createNotificationStore } = require('./notificationStore.js');
 const { createScenarioStore, validateSettings } = require('./scenarioStore.js');
 
 const { readFileSafely, updateConfig } = require('./configStore');
+const clientLogService = require('./clientLogService.js');
 
 // Версия сервера (package.json) — приложение сравнивает её со своей (экран «Настройки»)
 const SERVER_VERSION = require('../package.json').version;
@@ -32,6 +33,7 @@ const LOCAL_ONLY_POST = new Set([
   'scenarios',
   'notification',
   'paramTitles',
+  'clientLog',
 ]);
 
 // ── Утилиты ─────────────────────────────────────────────────────────────
@@ -477,6 +479,11 @@ const handlePost = async (clientId, data) => {
     }
 
     // ── Своё название параметра: { room, section, item, title } ('' — стандартное) ──
+    // ── Ошибки приложения: в буфер, на диск раз в CLIENT_LOG_FLUSH_SEC (clientLogService) ──
+    case 'clientLog':
+      clientLogService.get().add(clientId, actor, pay);
+      return ok();
+
     case 'paramTitles': {
       try {
         sendResponse('paramTitlesSuccess', await paramTitleService.get().change(dID, pay, actor));

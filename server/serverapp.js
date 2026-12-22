@@ -15,6 +15,7 @@ const modbusRtuBridge = require('./services/modbusRTUBridge.js');
 const { createCommandGateway } = require('./services/commandGateway.js');
 const notifyConfig = require('./services/notifyConfig.js');
 const notificationService = require('./services/notificationService.js');
+const clientLogService = require('./services/clientLogService.js');
 const scenarioEngine = require('./services/scenarioEngine.js');
 const { readFileIfExists } = require('./services/configStore');
 const { addMessageToQueue, processAllQueues } = require('./services/messageStore.js');
@@ -106,6 +107,8 @@ const commandGateway = createCommandGateway({
 
 // ── Уведомления по условиям и сценарии ────────────────────────────────
 if (notifyConfig.NOTIFICATION_ENABLED) notificationService.get().start();
+// Ошибки приложения копятся в памяти и пишутся в файл раз в CLIENT_LOG_FLUSH_SEC
+clientLogService.get().start();
 if (SCENARIO_ENABLED) {
   scenarioEngine.setExecutor(commandGateway.execute);
   scenarioEngine.get().start();
@@ -357,6 +360,13 @@ async function handleShutdown() {
     if (MODBUS_RTU_ENABLED) {
       modbusRtuBridge.stop();
       safeWrite('✅ Modbus RTU остановлен');
+    }
+
+    try {
+      await clientLogService.get().stop();
+      safeWrite('✅ Журнал ошибок приложения записан');
+    } catch (e) {
+      safeWrite(`⚠️ Журнал ошибок приложения не записан: ${e.message}`);
     }
 
     wsManager.cleanup('VUE_connections');

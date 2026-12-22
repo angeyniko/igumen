@@ -8,7 +8,7 @@
 - Для логирования используй встроенный logger.js.
 - Не используй jQuery и DOM API.
 - Все тесты должны быть на Jest.
-- Не добавляй комментарии, если не требуется явно.
+- Комментарии в коде сохраняются и поддерживаются: заголовок модуля (назначение, схема потоков, формат данных) и пояснения к неочевидным решениям — почему сделано так, а не иначе. При изменении кода обновляй относящиеся к нему комментарии; устаревший комментарий исправляй или удаляй. Закомментированный код не оставляй — он в истории git.
 - Соблюдай модульную структуру: бизнес-логика — в services, классы — в classes.
 - При изменении или написании кода, обновляй или создавай Unit-тесты для него.
 - Переменные окружения загружай только через `services/env.js` (`require('./env')`), не вызывай `dotenv.config()` в других модулях.
@@ -24,6 +24,8 @@
 - Сервер работает только через WebSocket: порт Dashboard (`WSD_PORT_IN`, 9202) и порт NodeRED (`WSR_PORT_IN`, 9200). HTTP-сервера (Express) нет — не добавляй его без необходимости.
 - Флаги `NODERED_ENABLED`, `MODBUS_ENABLED`, `MODBUS_RTU_ENABLED`, `NOTIFICATION_ENABLED`, `SCENARIO_ENABLED` включают и выключают соответствующие потоки. Связка с NodeRED сейчас не используется, но сохраняется для будущих задач — не удаляй её.
 - Modbus TCP — `services/modbusTCPBridge.js`, `classes/modBusTCPManager.js`; Modbus RTU (Master/Slave) — `modBus/`, `services/modbusRTUBridge.js`, описание — `docs/modbus-rtu.md`, проверка — `node tools/modbusRtuCheck.js` (нужен python3).
+- Значения, которые сервер отдаёт внешнему контроллеру (регистры Modbus RTU Slave), обновляются **только** через `modbusRtuBridge.setSlaveValue(name, value)` — не вызывай `modbusManager.updateSlaveValueByName` и не пиши в таблицы Slave напрямую. Это точка подключения источников значений для контроллера (датчики GPIO, значения других устройств, сценарии): не удаляй её как неиспользуемую.
+- Ошибки приложения (клиента) приходят запросом `post/clientLog` и пишутся в журнал только через `services/clientLogService.js`: записи копятся в памяти и дописываются в файл раз в `CLIENT_LOG_FLUSH_SEC` (по умолчанию 300 с) и при остановке сервера. Не пиши на диск по каждой записи — это бережёт SD-карту.
 - Команды на устройства (уставки и системные значения от пользователя и от сценариев) идут **только** через `services/commandGateway.js`: проверка `checkSetpointValue`, передача в мосты Modbus TCP/RTU, запись в файл конфигурации. Не пиши в устройства и файлы уставок в обход шлюза.
 - Уведомления по условиям (`notificationService`, `docs/notifications.md`), режимы (`modeService`, `docs/modes.md`), сценарии (`scenarioEngine` выполняет их на сервере, `docs/scenarios.md`) и свои названия параметров (`paramTitleService`, `docs/param-titles.md`) — серверные механизмы. При изменении протокола или формата файлов обновляй соответствующий документ в `docs/`.
 - Не перенесены из homeAutomation и не добавляются без решения владельца: видео, Telegram, редактор устройств Node-RED (`devices.json`), управление пользователями через WebSocket.
@@ -37,7 +39,7 @@
 - Изменение файла конфигурации выполняй через `configStore.updateConfig(dID, type, mutator)`: чтение, изменение и запись идут под блокировкой файла, кэш обновляется только после успешной записи.
 - Значение уставки проверяй через `checkSetpointValue()` по `init.limits` конфигурации до записи в файл или устройство.
 - Новый post-запрос от Dashboard: добавь `case` в `handlePost` (`services/messageHandlers.js`) и требуемый уровень в `REQUIRED_LEVEL` (`services/authConfig.js`; без записи действует `_default` = 1). Неизвестный запрос получает `UNKNOWN_REQUEST` и **не пересылается** в NodeRED — не возвращай «ok» по умолчанию.
-- Служебные post-запросы, которые не должны уходить в NodeRED и другим клиентам, добавляй в `LOCAL_ONLY_POST` (сейчас `wsConnect`, `modes`, `scenarios`, `notification`, `paramTitles`).
+- Служебные post-запросы, которые не должны уходить в NodeRED и другим клиентам, добавляй в `LOCAL_ONLY_POST` (сейчас `wsConnect`, `modes`, `scenarios`, `notification`, `paramTitles`, `clientLog`).
 - Управления пользователями через WebSocket нет. Пользователей создаёт и сбрасывает пароли только администратор скриптом `scripts/authAdmin.js`.
 
 ## Пароли

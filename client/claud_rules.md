@@ -77,7 +77,7 @@ src/
       appearance.js         ← Тема фона (namespaced: appearance/)
       popup.js              ← Всплывающие сообщения + таймер автозакрытия (namespaced: popup/)
       dropdown.js           ← Выпадающее меню (namespaced: dropdown/)
-      log.js                ← Отправка ошибок клиента на сервер (namespaced: log/)
+      log.js                ← Ошибки приложения → журнал сервера post/clientLog (namespaced: log/)
       logger.js             ← Утилита логирования (НЕ Vuex-модуль, просто экспорт)
   utils/
     timeUtils.js            ← Время: МСК-строки, минуты↔«HH:MM», форматирование
@@ -177,6 +177,8 @@ logger.error('[Module] - method - Сообщение');  // ошибки
 - ❌ Активные `console.log` в коде запрещены — только `logger.*`
 - ❌ Не логировать секреты: пароли, JWT, **весь `configData`** (в конфигурации лежит `password`)
 - Закомментированный код не оставлять: он в git-истории
+- Поясняющие комментарии сохранять и поддерживать: заголовок модуля, схема потоков, причины неочевидных решений.
+  Меняешь код — обнови относящийся к нему комментарий
 
 ### 3.3 Формат префиксов в логах
 
@@ -191,7 +193,12 @@ logger.error('[config] - requestConfig - Ошибка запроса:', error);
 
 - Все обращения к `localStorage` в store — через `try/catch` (приватный режим, квота)
 - Действия, обращающиеся к серверу, **`await`-ятся** — «fire-and-forget» допустим только для не-auth `websocket/send`
-- Глобальные обработчики (`app.config.errorHandler`, `unhandledrejection`) в `main.js` пишут в `log/addError`
+- Глобальные обработчики (`app.config.errorHandler`, `unhandledrejection`) в `main.js` и `websocket/handleMessage` пишут в
+  `log/addError({ error, source })` (`source`: `vue` | `promise` | `websocket` | `window` | `store`). Модуль `log` отправляет
+  `post/clientLog` **через `websocket/send`** и только когда сессия подтверждена сервером на текущем соединении
+  (`auth/confirmedAt >= websocket/connectedAt`, без временного пароля); до этого ошибки ждут в очереди (не больше 20),
+  `auth/applyLoginResponse` вызывает `log/flush`. Одинаковое сообщение подряд в течение минуты не повторяется.
+  Сервер копит записи в памяти и пишет их в файл раз в 5 минут (`server/services/clientLogService.js`)
 - Навигация из store/утилит — только через `router` (динамический `import('@/router/routes.js')` в `auth.js`);
   **не использовать `window.location.href`** — ломает base `/app/` и перезагружает SPA
 
@@ -225,7 +232,7 @@ settingsDataLimits    // limits из settingsData
 `config/{getConfig, getConfigList, clearKeySync, isLoading, error, allRooms, allParams, allDevices, allSetpoints, isMobile, deviceMode}`,
 `sortParams/{getSensorTitle, getUnit, getRoomTitle, getParamTitle}`,
 `settingsConfig/{isLoading, error}`,
-`auth/{isAuthenticated, mustChangePassword, tokenExpiresAt, serverVersion, passwordMinLength}`,
+`auth/{isAuthenticated, mustChangePassword, tokenExpiresAt, serverVersion, passwordMinLength, confirmedAt}`,
 `notifications/{items, itemOf, statusOf, isActive, editor, unread}`, `scenarios/{loaded, settings, list, byId, log}`,
 `modes/{loaded, active, isActive, lastChange, history}`, `paramTitles/*`, `appearance/{bgTheme, customColor, bgThemeClass}`,
 `websocket/isConnected` (реактивный флаг, **не** `socket.readyState`),
@@ -300,9 +307,9 @@ settingsDataLimits    // limits из settingsData
 | `post` | `addschedules` / `addstatistics` | Добавление элемента (`add${configName}`) |
 | `post` | `delschedules` / `delstatistics` | Удаление; payload `{ room, param, Ids: [...] }` |
 | `post` | `updateschedules` / `updatestatistics` | Изменение поля элемента |
+| `post` | `clientLog` | Ошибка приложения `{ level, source, message, route, version }` (`log` модуль, п. 3.4); ответа нет |
 | `post` | `notification`, `scenarios`, `modes` (уровень 2), `paramTitles` (уровень 3) | `{ action, configData }` / `{ mode, on }` / `{ room, section, item, title }` — ответ `response/<request>Success` или `error/<request>Error` |
 | `auth` | `login`, `resume`, `refresh`, `changePassword`, `logout`, `profile`, `resetOwnPassword` | Авторизация и профиль |
-| `error` | `error` | Ошибка клиента (`log/sendLogToServer`) |
 
 Сервер принимает **только** перечисленные post-запросы: на любой другой он отвечает `unknownRequest`
 (`code: 'UNKNOWN_REQUEST'`) и не пересылает его дальше. Новый post-запрос требует обработчика на сервере.
@@ -792,7 +799,7 @@ dispatch('sortParams/updateSortKey', { type: 'rooms', newKey: 'room01' })   // n
 src/tests/unit/            ← все спеки в одной папке, без подпапок
   setup.js                 ← общий setup (глобальный мок $store и т.п.)
   router.spec.js  index.spec.js  auth.spec.js  config.spec.js  websocket.spec.js  sessionRestore.spec.js  sortParams.spec.js
-  timeUtils.spec.js  timeFieldEditor.spec.js  checkOverlap.spec.js  savePeriod.spec.js  mainTabs.spec.js
+  timeUtils.spec.js  timeFieldEditor.spec.js  checkOverlap.spec.js  savePeriod.spec.js  mainTabs.spec.js  log.spec.js
   App.spec.js  AppLogin.spec.js  AppProfile.spec.js  AppSettings.spec.js  ChangePassword.spec.js  AccessDenied.spec.js
   MainBodyValue.spec.js  MainBodyNotification.spec.js  MainViewSend.spec.js  SetpointScreen.spec.js
   notifications.spec.js  NotificationScreen.spec.js  NotificationPopup.spec.js  paramTitles.spec.js  modes.spec.js

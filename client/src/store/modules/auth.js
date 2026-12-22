@@ -59,6 +59,7 @@ export default {
     expiresAt: null,
     serverVersion: null,  // версия сервера из loginSuccess (экран «Настройки»)
     passwordMinLength: 8, // минимальная длина пароля из loginSuccess (AUTH_MIN_PASSWORD_LEN сервера)
+    confirmedAt: null,    // когда сервер подтвердил сессию (login/resume), мс — сессия есть, пока соединение не сменилось
   }),
 
   mutations: {
@@ -75,6 +76,7 @@ export default {
       state.error = null;
       state.mustChangePassword = !!mustChangePassword;
       state.expiresAt = getTokenExpiry(token);
+      state.confirmedAt = Date.now();
     },
     AUTH_ERROR(state, error) {
       state.status = 'error';
@@ -102,6 +104,7 @@ export default {
       state.error = null;
       state.mustChangePassword = false;
       state.expiresAt = null;
+      state.confirmedAt = null;
     },
   },
 
@@ -143,6 +146,8 @@ export default {
       });
       commit('SET_SERVER_INFO', payload);
       dispatch('scheduleRefresh');
+      // Ошибки, накопленные до подтверждения сессии, — в журнал сервера
+      dispatch('log/flush', null, { root: true });
       return userData;
     },
 
@@ -368,6 +373,7 @@ export default {
   getters: {
     isAuthenticated: (state) => !!state.token,
     mustChangePassword: (state) => state.mustChangePassword,
+    confirmedAt: (state) => state.confirmedAt,
     tokenExpiresAt: (state) => state.expiresAt,
     serverVersion: (state) => state.serverVersion,
     passwordMinLength: (state) => state.passwordMinLength,

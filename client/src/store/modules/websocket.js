@@ -382,7 +382,7 @@ export default {
         }
       } catch (error) {
         logger.error('[WebSocket] handleMessage error:', error);
-        dispatch('log/addError', error, { root: true });
+        dispatch('log/addError', { error, source: 'websocket' }, { root: true });
       }
     },
   },

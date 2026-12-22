@@ -251,3 +251,14 @@ describe('handleAuth: профиль и сброс своего пароля', (
     expect(sent()).toContainEqual(expect.objectContaining({ type: 'error', request: 'resetOwnPasswordError', payload: { code: 'NO_DEFAULT_PASSWORD', message: 'нет' } }));
   });
 });
+
+describe('handlePost — clientLog', () => {
+  test('ошибка приложения уходит в буфер журнала, без ответа и пересылки', async () => {
+    const clientLog = require('../../services/clientLogService').get();
+    const before = clientLog.pending();
+    const res = await handlePost(CLIENT, post('clientLog', { message: 'TypeError: x', source: 'vue' }));
+    expect(res).toEqual({ ok: true, forward: false });
+    expect(clientLog.pending()).toBe(before + 1);
+    expect(sent()).toEqual([]);
+  });
+});

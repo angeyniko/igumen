@@ -60,6 +60,7 @@ const REQUIRED_LEVEL = {
     system: 1,
     sensors: 1,
     wsConnect: 1,
+    clientLog: 1,           // ошибки приложения в журнал сервера
     addschedules: 2,
     delschedules: 2,
     updateschedules: 2,

@@ -9,14 +9,14 @@ import '@/assets/mainStyle.css';
 const app = createApp(App);
 app.use(store);
 
-// Необработанные ошибки — в журнал (log/addError отправляет их на сервер)
+// Необработанные ошибки — в журнал сервера (log/addError → post/clientLog)
 app.config.errorHandler = (err, instance, info) => {
   logger.error('[main] - errorHandler -', info, err);
-  store.dispatch('log/addError', err);
+  store.dispatch('log/addError', { error: err, source: 'vue' });
 };
 window.addEventListener('unhandledrejection', (event) => {
   logger.error('[main] - unhandledrejection -', event.reason);
-  store.dispatch('log/addError', event.reason);
+  store.dispatch('log/addError', { error: event.reason, source: 'promise' });
 });
 (async () => {
   try {

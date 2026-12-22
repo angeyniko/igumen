@@ -167,6 +167,16 @@ describe('modbusRTUBridge', () => {
     }));
   });
 
+  test('setSlaveValue: значение для внешнего контроллера пишется в регистр Slave', async () => {
+    const { bridge, manager, broadcast } = setup();
+    expect(() => bridge.setSlaveValue('setpoint_temp', 21)).toThrow('Modbus RTU Slave не запущен');
+    await bridge.init({ broadcast });
+    bridge.setSlaveValue('setpoint_temp', 21);
+    expect(manager.updateSlaveValueByName).toHaveBeenCalledWith('setpoint_temp', 21);
+    manager.slave = null;
+    expect(() => bridge.setSlaveValue('setpoint_temp', 22)).toThrow('Modbus RTU Slave не запущен');
+  });
+
   test('без роли master команды не перехватываются; stop закрывает менеджер', async () => {
     const { bridge, manager, broadcast } = setup();
     await bridge.init({ broadcast });
