@@ -271,12 +271,6 @@ describe('Vuex config module', () => {
       Object.assign(state, { deviceMode, autoMobile });
       const isMobile = configModule.getters.isMobile(state);
       expect(isMobile).toBe(expected);
-      expect(configModule.getters.getMobile(state, { isMobile })).toBe(expected);
-    });
-
-    it('getDeviceType возвращает тип устройства', () => {
-      state.deviceType = 'phone';
-      expect(configModule.getters.getDeviceType(state)).toBe('phone');
     });
   });
 

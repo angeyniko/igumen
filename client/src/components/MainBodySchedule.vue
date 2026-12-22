@@ -86,7 +86,7 @@
 
 <script>
 import logger from '../store/modules/logger.js';
-import { mapActions } from 'vuex';
+import { mapActions, mapGetters } from 'vuex';
 import { formatDate, formatTimeWithHighlight } from '@/utils/timeUtils';
 import { extractTimePart, getTimeLimits } from '@/utils/timeFieldEditor';
 
@@ -122,6 +122,10 @@ export default {
   },
   
   computed: {
+    ...mapGetters(['getSetpointsManager']),
+    settingsPayload() {
+      return this.getSetpointsManager?.settingsData?.payload;
+    },
     valueTypeLabel() {
       return this.localValueType === 'absolute' ? 'Новое значение' : 'Отклонение от Уставки';
     },
@@ -185,7 +189,7 @@ export default {
     ...mapActions('sortParams', [
       'setLimits',
     ]),
-     ...mapActions(['updateSettingsData', 'updatePayloadData']),
+    ...mapActions(['updateSettingsData', 'updatePayloadData']),
     isFieldSelected(fieldName) {
       return this.activeSelection?.scheduleId === this.scheduleData.id 
           && this.activeSelection?.field === fieldName;
@@ -200,7 +204,7 @@ export default {
       this.localValueType = newType;
       let defaultValue;
       if (newType === 'absolute') {
-        const rawValue = this.$store.state.setpointsManager?.settingsData?.payload?.value;
+        const rawValue = this.settingsPayload?.value;
         const numValue = parseFloat(rawValue);
         defaultValue = isNaN(numValue) ? 20 : parseFloat(numValue.toFixed(1));
       } else {
@@ -221,7 +225,7 @@ export default {
       
     },
     editValue() {
-      if (!this.scheduleData) console.error('[MainBodySchedule] - editValue Значение scheduleData не определено', this.scheduleData);
+      if (!this.scheduleData) logger.error('[MainBodySchedule] - editValue Значение scheduleData не определено', this.scheduleData);
       logger.dev('[MainBodySchedule] - editValue - Начало редактирования значения  - scheduleData', this.scheduleData);
 
       let currentValueType = this.localValueType;
@@ -232,7 +236,7 @@ export default {
       const field = 'value';
       this.updateSettingsData({ field: 'request', value: 'updateschedules' });
       this.setLimits({
-        param: this.$store.state.setpointsManager?.settingsData?.payload?.key, 
+        param: this.settingsPayload?.key,
         valueType: currentValueType, 
       });
 
@@ -242,7 +246,6 @@ export default {
         ? this.scheduleData.value
         : (this.localValueType === 'absolute' ? 20 : 0);
 
-      logger.dev('[MainBodySchedule] - editValue - Начало редактирования значения');
       this.updatePayloadData({ 
         id: this.scheduleData.id,
         value: currentValue,
@@ -250,7 +253,6 @@ export default {
         value_name: field, 
         value_details: ''
       });    
-      console.log ('[MainBodySchedule] - editValue - Начало редактирования значения');
       this.$emit('getDataScheduleItem', {
               value: currentValue,
               title: field,

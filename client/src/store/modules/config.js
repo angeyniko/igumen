@@ -670,7 +670,5 @@ export default {
     deviceMode: (state) => state.deviceMode,
     // Итоговый режим: явный выбор пользователя важнее автоопределения
     isMobile: (state) => (state.deviceMode === 'auto' ? state.autoMobile : state.deviceMode === 'mobile'),
-    getMobile: (state, getters) => getters.isMobile,
-    getDeviceType: (state) => state.deviceType,
   },
 };
