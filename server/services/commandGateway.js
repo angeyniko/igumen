@@ -5,6 +5,7 @@
 //     ├─ уставка: значение проверяется по init.limits <dID>.json (checkSetpointValue)
 //     ├─ команда тега Modbus TCP / RTU → мост пишет в устройство, после подтверждения сохраняет
 //     │   значение в config-файл и рассылает его (handleCommand + onResult)
+//     │   Мост получает уровень автора (getLevel; у сценария — null): у тега карты бывает свой level
 //     └─ иначе → handlePost (запись в config-файл) и, если запрос можно пересылать (forward),
 //        рассылка post остальным клиентам dID (Vue и, если включён, NodeRED — получателей выбирает broadcast)
 //   → Promise<{ ok, via: 'modbus' | 'modbus-rtu' | 'config', value?, error?, code? }>
@@ -27,6 +28,7 @@ function createCommandGateway({
   readConfig = async () => ({}),
   sendError = () => {},
   onCommand = () => {},
+  getLevel = () => null,
   timeoutMs = BRIDGE_TIMEOUT_MS,
 }) {
   // Мост, взявший команду: ждём подтверждения устройства (не дольше timeoutMs)
@@ -37,7 +39,10 @@ function createCommandGateway({
       const result = new Promise((r) => { resolve = r; });
       let handled = false;
       try {
-        handled = bridge.handleCommand(clientId, message, { onResult: resolve });
+        handled = bridge.handleCommand(clientId, message, {
+          onResult: resolve,
+          level: clientId ? getLevel(clientId) : null,
+        });
       } catch (e) {
         logger.logErrorMessage(`[commandGateway] - ${bridge.name}: ${e.message}`);
       }

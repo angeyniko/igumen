@@ -134,3 +134,45 @@ describe('шаблоны', () => {
     expect(fromTemplate('nope', POINTS).title).toBe('');
   });
 });
+
+describe('кондиционер (config.climate)', () => {
+  // eslint-disable-next-line global-require
+  const { climateConfig, MODE } = require('./climateFixtures');
+  const { optionValue } = require('@/utils/scenarioModel');
+  const opts = (level) => pointOptions(climateConfig(), { level });
+  const byItem = (list, item) => list.find((p) => p.item === item);
+
+  test('точки кондиционера: варианты, запись уставки из sensors, блокировка по уровню', () => {
+    const l3 = opts(3);
+    expect(byItem(l3, 'dMode07')).toMatchObject({ options: MODE, climateWritable: true, locked: false });
+    expect(byItem(l3, 'dTemp01')).toMatchObject({ options: null, climateWritable: false });
+    expect(l3.filter(writable).map((p) => p.item).sort())
+      .toEqual(['dCurSetpoint02', 'dFanSp08', 'dMode07', 'dStatus06', 'dAutoMng17', 'dConnect09', 'dErrCode12', 'dErrStat11'].sort());
+
+    const l2 = opts(2);
+    expect(byItem(l2, 'dMode07').locked).toBe(true);
+    expect(writable(byItem(l2, 'dMode07'))).toBe(false);
+    expect(writable(byItem(l2, 'dStatus06'))).toBe(false);
+    expect(writable(byItem(l2, 'dCurSetpoint02'))).toBe(true);
+    // без уровня (список сценариев) — ничего не блокируется
+    expect(byItem(pointOptions(climateConfig()), 'dMode07').locked).toBe(false);
+  });
+
+  test('optionValue: текущее, если вариант; иначе значение точки; иначе первый вариант', () => {
+    const p = { options: MODE, value: 4 };
+    expect(optionValue(p, 2)).toBe(2);
+    expect(optionValue(p, 9)).toBe(4);
+    expect(optionValue({ options: MODE, value: null }, true)).toBe(0);
+  });
+
+  test('текст сценария: значение точки с вариантами — подписью', () => {
+    const list = opts(3);
+    const d = describeScenario({
+      when: { all: [{ point: { room: 'room01', item: 'dMode07' }, op: 'eq', value: 1 }] },
+      then: [{ set: { room: 'room01', item: 'dFanSp08' }, value: 3 }],
+      else: [],
+    }, list);
+    expect(d.when).toContain('= Обогрев');
+    expect(d.then[0]).toContain('← Высокая');
+  });
+});

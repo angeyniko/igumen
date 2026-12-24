@@ -99,6 +99,18 @@
             @click="patch({ value: b })"
           >{{ b ? 'ВКЛ' : 'ВЫКЛ' }}</button>
         </template>
+        <!-- Режим, скорость кондиционера: сравнение с вариантом -->
+        <template v-else-if="point && point.options">
+          <button
+            v-for="o in point.options"
+            :key="o.value"
+            type="button"
+            class="notification-chip"
+            :class="{ active: inner.value === o.value }"
+            :data-test="`option-${o.value}`"
+            @click="patch({ value: o.value, valueFrom: undefined })"
+          >{{ o.label }}</button>
+        </template>
         <template v-else>
           <select :value="inner.valueFrom ? 'point' : 'value'" aria-label="С чем сравнивать" data-test="cmp-source" @change="setSource($event.target.value)">
             <option value="value">числом</option>
@@ -201,7 +213,7 @@ import ScenarioPointSelect from './ScenarioPointSelect.vue';
 import DurationInput from './DurationInput.vue';
 import {
   OPS, BOOL_OPS, HYST_OPS, RANGE_OPS, WEEK_DAYS, MAX_DEPTH,
-  kindOf, findPoint, newPointCond, newTime, newDays, newDates, newGroup, newMode,
+  kindOf, findPoint, newPointCond, newTime, newDays, newDates, newGroup, newMode, optionValue,
 } from '@/utils/scenarioModel';
 import { MODES } from '@/utils/modes';
 
@@ -257,11 +269,15 @@ export default {
     isRange() {
       return RANGE_OPS.includes(this.inner.op);
     },
+    // Варианты (режим, скорость кондиционера) сравниваются как вкл/выкл: равно, не равно, нет данных
+    hasOptions() {
+      return Boolean(this.point?.options);
+    },
     hystAllowed() {
-      return HYST_OPS.includes(this.inner.op) && !this.isBool;
+      return HYST_OPS.includes(this.inner.op) && !this.isBool && !this.hasOptions;
     },
     allowedOps() {
-      return this.isBool ? OPS.filter((o) => BOOL_OPS.includes(o.op)) : OPS;
+      return this.isBool || this.hasOptions ? OPS.filter((o) => BOOL_OPS.includes(o.op)) : OPS;
     },
     unit() {
       return this.point?.unit || '';
@@ -322,7 +338,11 @@ export default {
     // Сменили параметр: тип значения и сравнение под него
     onPoint(p) {
       const next = { point: { room: p.room, item: p.item } };
-      if (p.type === 'bool' && this.inner.op !== 'stale') {
+      if (p.options && this.inner.op !== 'stale') {
+        if (!BOOL_OPS.includes(this.inner.op)) next.op = 'eq';
+        next.value = optionValue(p, this.inner.value);
+        Object.assign(next, { valueFrom: undefined, value2: undefined, hysteresis: undefined });
+      } else if (p.type === 'bool' && this.inner.op !== 'stale') {
         if (!BOOL_OPS.includes(this.inner.op)) next.op = 'eq';
         if (typeof this.inner.value !== 'boolean') next.value = true;
         Object.assign(next, { valueFrom: undefined, value2: undefined, hysteresis: undefined });

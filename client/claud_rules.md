@@ -115,6 +115,7 @@ src/components/
   MainBodySchedule.vue      ← Элемент расписания
   MainBodyStatistic.vue     ← Элемент аналитики
   NotificationScreen.vue    ← Настройка уведомления параметра и своего названия (Teleport в <body>)
+  ClimateScreen.vue         ← Панель кондиционера: питание, уставка, режим, скорость (Teleport в <body>; store/climate)
   NotificationPopup.vue     ← Окно активных непрочитанных уведомлений (в App.vue)
   AlertConditions.vue       ← Блок «Интервалы / Периоды / Режимы работы» экрана уведомления
   ModeList.vue              ← Экран «Режимы» (/modes)
@@ -214,7 +215,7 @@ logger.error('[config] - requestConfig - Ошибка запроса:', error);
 ### 4.1 Структура модулей
 
 - **Все модули** объявлены с `namespaced: true`: `auth`, `websocket`, `config`, `sortParams`, `settingsConfig`, `popup`, `dropdown`, `log`,
-  `appearance`, `notifications`, `scenarios`, `modes`, `paramTitles`
+  `appearance`, `notifications`, `scenarios`, `modes`, `paramTitles`, `climate`
 - Обращение: `'auth/login'`, `'websocket/send'`, `'config/initialize'`, `'sortParams/updateSortKey'`, `'settingsConfig/...'`, `'popup/show'`, `'dropdown/show'`, `'log/addError'`
 - Root-мутации: `INIT_SETPOINTS_MANAGER`, `RESET_SESSION_DATA`, `UPDATE_SETTINGS_DATA`, `UPDATE_PAYLOAD_DATA`, `UPDATE_LIMITS_DATA`, `SHOW_SETPOINT`
 - Root-actions: `initializeStore`, `initializeSetpointsManager`, `updateSettingsData`, `updatePayloadData`, `updateLimitsData`
@@ -445,6 +446,7 @@ await this.$store.dispatch('config/updateSetpointServer');
 config = {
   init: { limits: { Default, Temp, Hum, Bool, hours, minutes, … } },   // служебный
   newConfigID, password,                                               // служебные
+  climate: { K1: { title, room, points: { power, mode, fan, setpoint, temp, link, auto, … } } },  // кондиционеры (п. 8.8)
   room01: {
     id, title, group,                  // group — заголовок группы на главном экране
     _meta: { 'sensors|dTemp02': { title } },   // необязательные заголовки карточек
@@ -652,6 +654,13 @@ this.$store.dispatch('dropdown/show', { items: [{ label, action } | { divider: t
 - **Сценарии выполняет сервер.** Клиент хранит набор (`scenarios/data`), правки — по одной с ожиданием ответа (`scenarios/save`), журнал — `scenarios/requestLog` (раздел «Журнал» в `ScenarioList`)
 - **Режимы**: переключение — `modes/toggle` (ждёт `modesSuccess`); пары взаимоисключения применяет сервер
 - **Свои названия** накладываются на `room._meta` (`utils/paramTitles.overlayTitles`) — компоненты читают название как обычно
+- **Кондиционеры** (`server/docs/climate.md`): описание — `config.climate` (собирает сервер по карте Modbus), чтение —
+  только через `utils/climate.js`. Плашка точки кондиционера (`MainBody`, `climateId`) открывает `ClimateScreen`
+  (`climate/open`), а не экран уставки. Команда — `climate/send` (`post/<section> { room, item_name, item_value }`);
+  значение на экране — из конфигурации (что вернул ПЛК), отправленное ждёт подтверждения (`pending`, 15 с).
+  Режим и скорость показываются подписью варианта (`options`), а в уведомлениях и сценариях выбираются из
+  вариантов; `value` плашки остаётся кодом. Права записи (`point.level`, `canWrite`) — подсказка интерфейса,
+  проверяет их сервер. Нет связи (`link`) или включено автоуправление ПЛК (`auto`) — управление недоступно
 
 ---
 
@@ -818,6 +827,7 @@ src/tests/unit/            ← все спеки в одной папке, бе�
 src/tests/integration/     ← связка клиент ↔ сервер (pnpm test:integration, jest.integration.config.js)
   clientServer.spec.js     ← настоящий store против настоящего сервера (server/tests/helpers/testServer.js)
   modbusClientServer.spec.js ← устройство Modbus TCP (эмулятор server/tests/helpers/modbusSlaveMock.js) ⇄ сервер ⇄ store
+  climateClientServer.spec.js ← кондиционер: эмулятор ПЛК ⇄ сервер ⇄ store (climate/send, уровни, изменения с пульта)
 ```
 
 Интеграционные тесты запускают `../server/serverapp.js` отдельным процессом (свободные порты, временный DATA_DIR) —

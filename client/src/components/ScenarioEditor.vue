@@ -185,7 +185,7 @@ export default {
   },
 
   computed: {
-    ...mapGetters(['dID']),
+    ...mapGetters(['dID', 'level']),
     ...mapGetters('config', ['getConfig']),
     ...mapGetters('sortParams', ['getSensorTitle', 'getUnit']),
     ...mapGetters('scenarios', ['loaded', 'byId', 'settings']),
@@ -194,7 +194,8 @@ export default {
       return !this.scenarioId;
     },
     points() {
-      return pointOptions(this.getConfig(this.dID), { titleOf: this.getSensorTitle, unitOf: this.getUnit });
+      // level: точки, которые пользователь не может менять (кондиционер — с уровня 3), не предлагаются в действиях
+      return pointOptions(this.getConfig(this.dID), { titleOf: this.getSensorTitle, unitOf: this.getUnit, level: this.level });
     },
     dirty() {
       return !!this.draft && JSON.stringify(this.draft) !== this.initial;

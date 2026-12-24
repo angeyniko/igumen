@@ -1,0 +1,62 @@
+// src/tests/unit/MainBodyClimate.spec.js
+// MainBody и кондиционер: плашки точек кондиционера открывают его панель, режим и скорость
+// показываются подписью варианта, а значение для уведомлений остаётся кодом.
+
+jest.mock('@/store/modules/logger', () => ({
+  info: jest.fn(), dev: jest.fn(), warn: jest.fn(), error: jest.fn(),
+  isInfoEnabled: () => false, isDevEnabled: () => false, isErrorEnabled: () => false,
+}));
+
+import MainBody from '@/components/MainBody.vue';
+import { climateIndex } from '@/utils/climate';
+import { climateConfig, MODE } from './climateFixtures';
+
+function ctxFor(config) {
+  const ctx = {
+    climate: climateIndex(config),
+    getSensorTitle: (k) => k,
+    getUnit: () => '',
+    $store: { dispatch: jest.fn() },
+    selectedItem: null,
+    clearSelection: jest.fn(),
+  };
+  for (const m of ['_buildItem', '_resolveSetpoint', 'getSensorValue', 'getTimeDiff', 'itemId']) {
+    ctx[m] = MainBody.methods[m].bind(ctx);
+  }
+  return ctx;
+}
+
+const collect = (config, section) => {
+  const ctx = ctxFor(config);
+  const items = MainBody.methods._collectItems.call(ctx, 'room01', config.room01, section, false, Date.now());
+  return Object.fromEntries(items.map((i) => [i.paramKey, i]));
+};
+
+describe('MainBody: плашки кондиционера', () => {
+  test('режим и скорость — подписью; value — код; варианты и установка в плашке', () => {
+    const items = collect(climateConfig({ dMode07: 1 }), 'system');
+    expect(items.dMode07).toMatchObject({ value: 1, valueText: 'Обогрев', climateId: 'K1', options: MODE });
+    expect(items.dFanSp08.valueText).toBe('Средняя');
+    expect(items.dStatus06).toMatchObject({ value: 'ON', valueText: null, climateId: 'K1' });
+  });
+
+  test('уставка и температура кондиционера в «Панели управления» тоже его плашки', () => {
+    const items = collect(climateConfig(), 'sensors');
+    expect(items.dCurSetpoint02.climateId).toBe('K1');
+    expect(items.dTemp01.climateId).toBe('K1');
+  });
+
+  test('без config.climate — обычные плашки', () => {
+    const cfg = climateConfig();
+    delete cfg.climate;
+    const items = collect(cfg, 'system');
+    expect(items.dMode07).toMatchObject({ value: 4, valueText: null, climateId: null, options: null });
+  });
+
+  test('нажатие на плашку кондиционера сразу открывает его панель', () => {
+    const ctx = ctxFor(climateConfig());
+    MainBody.methods.selectItem.call(ctx, { climateId: 'K1', paramKey: 'dMode07' });
+    expect(ctx.$store.dispatch).toHaveBeenCalledWith('climate/open', 'K1');
+    expect(ctx.clearSelection).toHaveBeenCalled();
+  });
+});

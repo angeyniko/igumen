@@ -31,6 +31,9 @@ NodeRED ──────WebSocket 9200──▶ │   Сервер   │
   допустимого диапазона на сервере, обновление в реальном времени во всех окнах объекта.
 - **Modbus TCP и Modbus RTU** (Master и Slave) — опрос устройств, команды, значения для внешнего
   контроллера ([server/docs/modbus-rtu.md](server/docs/modbus-rtu.md)).
+- **Кондиционеры** — панель кондиционера: включение, режим, скорость вентилятора и уставка наравне
+  с пультом и меню ПЛК; блокировка при потере связи и автоуправлении ПЛК; питание, режим и скорость —
+  с уровня доступа 3 ([server/docs/climate.md](server/docs/climate.md)).
 - **Уведомления по условиям** — настраиваются нажатием на иконку плашки: порог, интервалы времени,
   периоды, режимы; окно непрочитанных уведомлений ([server/docs/notifications.md](server/docs/notifications.md)).
 - **Режимы работы** — «Все дома», «Охрана», «Эко», «Норма» ([server/docs/modes.md](server/docs/modes.md)).
@@ -116,13 +119,14 @@ pnpm build                      # сборка в client/dist (приложен�
 сервером. Обмен с устройствами Modbus TCP проверяется так же, с эмулятором устройства
 (`server/tests/helpers/modbusSlaveMock.js`): `server/tests/integration/modbusDashboard.integration.js`
 (устройство ⇄ сервер ⇄ протокол приложения) и `client/src/tests/integration/modbusClientServer.spec.js`
-(устройство ⇄ сервер ⇄ store приложения). Для клиентских интеграционных тестов нужны установленные
-зависимости сервера.
+(устройство ⇄ сервер ⇄ store приложения), кондиционер — `server/tests/integration/climate.integration.js`
+и `client/src/tests/integration/climateClientServer.spec.js`. Для клиентских интеграционных тестов нужны
+установленные зависимости сервера.
 
 ## Документация
 
 - [CHANGELOG.md](CHANGELOG.md) — история версий.
 - [client/claud_rules.md](client/claud_rules.md) — архитектура клиента и правила изменений.
 - [server/rules.md](server/rules.md) — правила сервера.
-- [server/docs/](server/docs/) — уведомления, сценарии, режимы, свои названия, Modbus RTU.
+- [server/docs/](server/docs/) — уведомления, сценарии, режимы, свои названия, кондиционеры, Modbus RTU.
 - [server/conf_example](server/conf_example), [client/example.env](client/example.env) — все настройки с пояснениями.

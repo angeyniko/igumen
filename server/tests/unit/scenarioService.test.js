@@ -7,7 +7,7 @@ const { createScenarioService } = require('../../services/scenarioService');
 
 const DATA = { settings: { tzOffsetMin: 180 }, scenarios: { a: { id: 'a' } } };
 
-function setup() {
+function setup({ readConfig } = {}) {
   const ws = (open = true) => ({ readyState: open ? WebSocket.OPEN : WebSocket.CLOSED, send: jest.fn() });
   const vue = { v1: ws(), v2: ws(), v3: ws(), v4: ws(false) };
   const sessions = {
@@ -25,7 +25,7 @@ function setup() {
     saveSettings: jest.fn(async () => ({ id: null, data: DATA })),
   };
   const onChange = jest.fn();
-  return { svc: createScenarioService({ store, wsManager, auth, onChange }), vue, store, onChange };
+  return { svc: createScenarioService({ store, wsManager, auth, onChange, readConfig }), vue, store, onChange };
 }
 
 const parsed = (w) => JSON.parse(w.send.mock.calls[0][0]);
@@ -61,4 +61,37 @@ test('ошибка хранилища не рассылается', async () => 
   await expect(svc.applyChange('d1', 'create', {})).rejects.toMatchObject({ code: 'BAD_SCENARIO' });
   expect(vue.v1.send).not.toHaveBeenCalled();
   expect(onChange).not.toHaveBeenCalled();
+});
+
+describe('уровень записи точек (кондиционер, docs/climate.md)', () => {
+  const CLIMATE = {
+    climate: {
+      K1: {
+        room: 'room01',
+        points: {
+          power: { room: 'room01', section: 'system', item: 'dStatus06', writable: true, level: 3 },
+          setpoint: { room: 'room01', section: 'sensors', item: 'dCurSetpoint02', writable: true, level: 1 },
+        },
+      },
+    },
+  };
+  const sc = (item) => ({ id: 'a', then: [{ set: { room: 'room01', item }, value: 1 }], else: [] });
+
+  test('действие в точку уровня 3 от автора уровня 2 — FORBIDDEN_POINT, сценарий не сохраняется', async () => {
+    const { svc, store } = setup({ readConfig: async () => CLIMATE });
+    await expect(svc.applyChange('d1', 'create', sc('dStatus06'), { username: 'u', level: 2 }))
+      .rejects.toMatchObject({ code: 'FORBIDDEN_POINT', message: expect.stringContaining('уровня 3') });
+    await expect(svc.applyChange('d1', 'edit', { ...sc('x'), else: [{ set: { room: 'room01', item: 'dStatus06' }, value: 0 }] }, { username: 'u', level: 2 }))
+      .rejects.toMatchObject({ code: 'FORBIDDEN_POINT' });
+    expect(store.save).not.toHaveBeenCalled();
+  });
+
+  test('автор уровня 3, точка уровня 1 или включение готового сценария — сохраняется', async () => {
+    const { svc, store } = setup({ readConfig: async () => CLIMATE });
+    await svc.applyChange('d1', 'create', sc('dStatus06'), { username: 'adm', level: 3 });
+    await svc.applyChange('d1', 'create', sc('dCurSetpoint02'), { username: 'u', level: 2 });
+    await svc.applyChange('d1', 'enable', { id: 'a', enabled: true }, { username: 'u', level: 2 });
+    expect(store.save).toHaveBeenCalledTimes(2);
+    expect(store.setEnabled).toHaveBeenCalledTimes(1);
+  });
 });

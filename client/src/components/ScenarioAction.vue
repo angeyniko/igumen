@@ -32,6 +32,18 @@
             @click="patch({ value: b })"
           >{{ b ? 'ВКЛ' : 'ВЫКЛ' }}</button>
         </template>
+        <!-- Режим, скорость кондиционера: выбор варианта -->
+        <template v-else-if="target && target.options">
+          <button
+            v-for="o in target.options"
+            :key="o.value"
+            type="button"
+            class="notification-chip"
+            :class="{ active: action.value === o.value }"
+            :data-test="`option-${o.value}`"
+            @click="patch({ value: o.value, valueFrom: undefined })"
+          >{{ o.label }}</button>
+        </template>
         <template v-else>
           <select :value="action.valueFrom ? 'point' : 'value'" aria-label="Какое значение" data-test="set-source" @change="setSource($event.target.value)">
             <option value="value">число</option>
@@ -95,7 +107,7 @@
 <script>
 import ScenarioPointSelect from './ScenarioPointSelect.vue';
 import DurationInput from './DurationInput.vue';
-import { SEVERITIES, findPoint, writable } from '@/utils/scenarioModel';
+import { SEVERITIES, findPoint, writable, optionValue } from '@/utils/scenarioModel';
 
 export default {
   name: 'ScenarioAction',
@@ -135,6 +147,7 @@ export default {
     onTarget(p) {
       const next = { set: { room: p.room, item: p.item } };
       if (p.type === 'bool') Object.assign(next, { value: typeof this.action.value === 'boolean' ? this.action.value : true, valueFrom: undefined });
+      else if (p.options) Object.assign(next, { value: optionValue(p, this.action.value), valueFrom: undefined });
       else if (typeof this.action.value === 'boolean') next.value = Number.isFinite(Number(p.value)) && p.value !== null ? Number(p.value) : 0;
       this.patch(next);
     },

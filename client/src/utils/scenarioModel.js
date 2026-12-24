@@ -9,6 +9,7 @@
 // Формат совпадает с сервером: хранение — services/scenarioStore.js, выполнение — services/scenarioRules.js и scenarioEngine.js.
 
 import { MODE_IDS, modeById } from './modes';
+import { climatePoints } from './climate';
 
 export const ROOM_KEY_RE = /^room\d+$/;
 export const SECTIONS = ['sensors', 'system', 'setpoints'];
@@ -47,8 +48,12 @@ const has = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k);
 const asBool = (v) => typeof v === 'boolean' || v === 'ON' || v === 'OFF';
 
 // Точки комнат roomNN конфигурации dID: { key: 'room|item', room, item, section, roomTitle, title, unit, type, value }
-export function pointOptions(config, { titleOf = (k) => k, unitOf = () => '' } = {}) {
+// options — варианты значения (режим, скорость кондиционера); climateWritable — точка кондиционера,
+// которую можно менять (уставка кондиционера лежит в sensors); locked — уровня пользователя level
+// не хватает для записи (питание, режим, скорость — с уровня 3; сервер не сохранит такой сценарий).
+export function pointOptions(config, { titleOf = (k) => k, unitOf = () => '', level } = {}) {
   const list = [];
+  const climate = climatePoints(config);
   for (const [room, data] of Object.entries(config || {})) {
     if (!ROOM_KEY_RE.test(room) || !data || typeof data !== 'object') continue;
     const meta = data._meta || {};
@@ -57,6 +62,8 @@ export function pointOptions(config, { titleOf = (k) => k, unitOf = () => '' } =
       if (!items || typeof items !== 'object') continue;
       for (const [item, v] of Object.entries(items)) {
         const value = v && typeof v === 'object' ? v.value : v;
+        const c = climate[`${room}|${item}`];
+        const sameSection = c && c.point.section === section;
         list.push({
           key: `${room}|${item}`,
           room,
@@ -67,6 +74,9 @@ export function pointOptions(config, { titleOf = (k) => k, unitOf = () => '' } =
           unit: unitOf(item) || '',
           type: v?.type === 'bool' || asBool(value) ? 'bool' : 'num',
           value: value ?? null,
+          options: sameSection ? c.point.options || null : null,
+          climateWritable: Boolean(sameSection && c.point.writable),
+          locked: Boolean(sameSection && level !== undefined && (c.point.level || 1) > level),
         });
       }
     }
@@ -75,12 +85,22 @@ export function pointOptions(config, { titleOf = (k) => k, unitOf = () => '' } =
     || a.item.localeCompare(b.item));
 }
 
+// Значение для точки с вариантами: текущее, если это вариант; иначе значение точки; иначе первый вариант
+export function optionValue(p, current) {
+  // true / false (значение от точки вкл/выкл) вариантом не считается, хотя Number(true) === 1
+  const ok = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== ''))
+    && p.options.some((o) => o.value === Number(v));
+  if (ok(current)) return Number(current);
+  if (ok(p.value)) return Number(p.value);
+  return p.options[0].value;
+}
+
 export const refKey = (ref) => (ref && ref.room && ref.item ? `${ref.room}|${ref.item}` : '');
 export const findPoint = (options, ref) => options.find((p) => p.key === refKey(ref)) || null;
 export const refOf = (p) => (p ? { room: p.room, item: p.item } : { room: '', item: '' });
 
-// Куда можно записать: уставки и system (актуаторы); есть ли у точки set — знает только devices.json
-export const writable = (p) => p.section === 'setpoints' || p.section === 'system';
+// Куда можно записать: уставки, system (актуаторы) и точки кондиционера; не хватает уровня — нельзя
+export const writable = (p) => !p.locked && (p.section === 'setpoints' || p.section === 'system' || p.climateWritable);
 
 export function pointName(options, ref) {
   const p = findPoint(options, ref);
@@ -238,7 +258,13 @@ export function formatDuration(sec) {
   return `${s} с`;
 }
 
-const valueText = (v) => (v === true ? 'ВКЛ' : v === false ? 'ВЫКЛ' : String(v));
+// Значение в тексте сценария; у точки с вариантами (режим кондиционера) — подпись варианта
+const valueText = (v, p) => {
+  if (v === true) return 'ВКЛ';
+  if (v === false) return 'ВЫКЛ';
+  const option = p?.options?.find((o) => o.value === v);
+  return option ? option.label : String(v);
+};
 const dateText = (s) => (s.length === 5 ? `${s.slice(3)}.${s.slice(0, 2)}` : `${s.slice(8)}.${s.slice(5, 7)}.${s.slice(0, 4)}`);
 
 export function describeCondition(n, options) {
@@ -265,7 +291,7 @@ export function describeCondition(n, options) {
     else {
       const target = n.valueFrom
         ? `${pointName(options, n.valueFrom)}${n.valueFrom.offset ? ` ${n.valueFrom.offset > 0 ? '+' : '−'} ${Math.abs(n.valueFrom.offset)}` : ''}`
-        : valueText(n.value);
+        : valueText(n.value, findPoint(options, n.point));
       text = `${name} ${op ? op.sign : n.op} ${target}${n.hysteresis ? ` (±${n.hysteresis})` : ''}`;
     }
   } else {
@@ -279,7 +305,7 @@ export function describeAction(a, options) {
   if (has(a, 'set')) {
     const v = a.valueFrom
       ? `${pointName(options, a.valueFrom)}${a.valueFrom.offset ? ` ${a.valueFrom.offset > 0 ? '+' : '−'} ${Math.abs(a.valueFrom.offset)}` : ''}`
-      : valueText(a.value);
+      : valueText(a.value, findPoint(options, a.set));
     return `${delay}${pointName(options, a.set)} ← ${v}`;
   }
   if (has(a, 'notify')) return `${delay}оповещение «${a.notify}»`;

@@ -100,6 +100,8 @@ const commandGateway = createCommandGateway({
   readConfig: async (dID) => (await readFileIfExists(dID, 'config'))?.data || {},
   sendError: (clientId, dID, request, payload) =>
     wsManager.sendToConnection('VUE_connections', clientId, 'error', request, dID, payload),
+  // Уровень автора команды: у тега карты Modbus может быть свой level (docs/climate.md)
+  getLevel: (clientId) => auth.getSession(clientId)?.level ?? 0,
   // Команда пользователя: сценарии не трогают эту точку manualOverrideSec
   onCommand: (dID, message, clientId) => {
     if (clientId && SCENARIO_ENABLED) scenarioEngine.get().onManualCommand(dID, message);

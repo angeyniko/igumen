@@ -27,6 +27,8 @@ const path = require('path');
 const modbusManager = require('../classes/modBusTCPManager');
 const wsManager = require('../classes/wsManager');
 const { addMessageToQueue } = require('./messageStore.js');
+const { updateConfig } = require('./configStore');
+const climateMap = require('./climateMap.js');
 const logger = require('./logger.js');
 
 const BRIDGE_ID = 'modbus-bridge';
@@ -102,6 +104,11 @@ function normalizeTag(raw, i, { scale: defaultScale = 1, offset: defaultOffset =
   if (t.writable && !tbl.writable) return fail(`таблица "${t.table}" только для чтения`);
   if (!Number.isFinite(t.scale) || t.scale === 0) return fail(`scale должен быть ненулевым числом, получено: ${t.scale}`);
   if (!Number.isFinite(t.offset)) return fail(`offset должен быть числом, получено: ${t.offset}`);
+  // Кондиционер, варианты значения, диапазон, уровень доступа (services/climateMap.js)
+  const fieldError = climateMap.validateTagFields(raw);
+  if (fieldError) return fail(fieldError);
+  // Подпись для сообщений об ошибках записи: роль кондиционера («Режим») или имя тега
+  t.label = raw.label || (t.climate ? climateMap.ROLE_TITLES[t.climate.role] : '');
 
   if (t.request === 'setpoints') {
     // VUE ищет уставку через 's' + clearKey (startsWith). Для dTemp01 → sTemp → sTemp01.
@@ -323,8 +330,9 @@ function isModbusItem(message) {
   return Boolean(findTag(message));
 }
 
-// onResult({ ok, value?, error?, code? }) — результат записи для вызывающего (commandGateway)
-function handleCommand(clientId, message, { onResult = () => {} } = {}) {
+// onResult({ ok, value?, error?, code? }) — результат записи для вызывающего (commandGateway).
+// level — уровень пользователя-автора; null — команда сценария (без проверки уровня).
+function handleCommand(clientId, message, { onResult = () => {}, level = null } = {}) {
   const tag = findTag(message);
   if (!tag) return false;
 
@@ -345,7 +353,22 @@ function handleCommand(clientId, message, { onResult = () => {} } = {}) {
     return true;
   }
 
-  writeTag(tag, input)
+  const reject = (msg, code) => {
+    logger.logErrorMessage(`[modbusBridge] - ❌ запись ${tag.item_name} отклонена (${code}): ${msg}`);
+    sendError(msg, code);
+    onResult({ ok: false, error: msg, code });
+    return true;
+  };
+
+  // Уровень доступа тега (level в карте): например, питание и режим кондиционера — с уровня 3
+  if (!climateMap.levelAllows(tag, level)) {
+    return reject(`Изменение «${tag.label || tag.item_name}» доступно с уровня ${tag.level}`, 'FORBIDDEN');
+  }
+  // Варианты значения (options), диапазон (min / max) и шаг (step) из карты
+  const check = climateMap.checkWriteValue(tag, input);
+  if (!check.ok) return reject(check.message, check.code);
+
+  writeTag(tag, check.value)
     .then((value) => {
       logger.logInfoMessage(`[modbusBridge] - ✅ записано ${tag.deviceId}/${tag.item_name} = ${value}`);
       publish(tag, value);
@@ -438,12 +461,43 @@ function init({ broadcast, targets, mapFile } = {}) {
   modbusManager.on('data', onData);
   modbusManager.on('pollError', onPollError);
   buildBlocks();
+  saveClimate(map.climateUnits || {});
 
   logger.logInfoMessage(
     `[modbusBridge] - ✅ инициализация завершена: тегов ${tagIndex.size}, ` +
     `блоков опроса ${blocks.size}, deviceId=${defaultDeviceId}, dID=${defaultDID}`
   );
   return tagIndex.size;
+}
+
+// Описание кондиционеров → <dID>.json (config.climate). Пишется при запуске, только если изменилось;
+// кондиционеров в карте нет — блок удаляется. Обычный тег записи не требует.
+function saveClimate(titles) {
+  const tags = [...tagIndex.values()];
+  const seen = new Set();
+  for (const t of tags) {
+    if (!t.climate) continue;
+    const k = `${t.dID}|${t.climate.unit}|${t.climate.role}`;
+    if (seen.has(k)) logger.logErrorMessage(`[modbusBridge] - ❌ ${t.item_name}: у ${t.climate.unit} уже есть тег роли ${t.climate.role}, пропущен`);
+    seen.add(k);
+  }
+  const byDID = climateMap.buildClimate(tags, titles);
+  const dIDs = new Set(tags.map((t) => t.dID));
+  for (const dID of dIDs) {
+    const units = byDID[dID];
+    updateConfig(dID, 'config', (data) => {
+      if (!units) {
+        if (!Object.prototype.hasOwnProperty.call(data, 'climate')) return { skipWrite: true };
+        delete data.climate;
+        return undefined;
+      }
+      if (JSON.stringify(data.climate) === JSON.stringify(units)) return { skipWrite: true };
+      data.climate = units;
+      return undefined;
+    })
+      .then(() => units && logger.logInfoMessage(`[modbusBridge] - ${dID}: кондиционеры ${Object.keys(units).join(', ')}`))
+      .catch((e) => logger.logErrorMessage(`[modbusBridge] - ❌ описание кондиционеров ${dID}: ${e.message}`));
+  }
 }
 
 function stop() {

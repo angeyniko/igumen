@@ -1,0 +1,122 @@
+// store/modules/climate.js
+// Панель кондиционера (components/ClimateScreen.vue, server/docs/climate.md).
+//   openId  — id открытой установки (K1) или null
+//   pending — { 'room|item': { role, point, value } }: команда отправлена, ПЛК её ещё не вернул
+//
+// Команда — post/<section> { room, item_name, item_value } (как пишет сценарий): сервер пишет в ПЛК
+// и после записи рассылает значение всем окнам; затем значение приходит с каждым опросом ПЛК.
+// Значение на экране — из конфигурации; ожидание снимается, когда значение совпало с отправленным,
+// при ошибке записи (modbusWriteError) или через CONFIRM_TIMEOUT_MS. Если ПЛК так и не вернул
+// отправленное (кондиционер не принял команду, работает автоуправление) — сообщение пользователю.
+import logger from './logger';
+import { pointKey, pointValue, sameValue, ROLE_TITLES } from '@/utils/climate';
+
+export const CONFIRM_TIMEOUT_MS = 15000;
+const timers = new Map();
+
+function clearTimer(key) {
+  clearTimeout(timers.get(key));
+  timers.delete(key);
+}
+
+const initialState = () => ({ openId: null, pending: {} });
+
+export default {
+  namespaced: true,
+  state: initialState,
+
+  mutations: {
+    OPEN(state, id) {
+      state.openId = id || null;
+    },
+    CLOSE(state) {
+      state.openId = null;
+    },
+    SET_PENDING(state, { key, role, point, value }) {
+      state.pending = { ...state.pending, [key]: { role, point, value } };
+    },
+    CLEAR_PENDING(state, key) {
+      if (!state.pending[key]) return;
+      const next = { ...state.pending };
+      delete next[key];
+      state.pending = next;
+    },
+    RESET(state) {
+      for (const key of timers.keys()) clearTimer(key);
+      Object.assign(state, initialState());
+    },
+  },
+
+  actions: {
+    open({ commit }, id) {
+      commit('OPEN', id);
+    },
+
+    close({ commit }) {
+      commit('CLOSE');
+    },
+
+    // role — роль точки (power, mode, fan, setpoint); point — из config.climate
+    async send({ commit, dispatch, rootGetters }, { role, point, value }) {
+      const dID = rootGetters.dID;
+      if (!dID || !point) return;
+      const key = pointKey(point);
+      commit('SET_PENDING', { key, role, point, value });
+      clearTimer(key);
+      timers.set(key, setTimeout(() => {
+        timers.delete(key);
+        const actual = pointValue(rootGetters['config/getConfig'](dID), point);
+        commit('CLEAR_PENDING', key);
+        if (!sameValue(role, actual, value)) {
+          logger.warn(`[climate] - ${key}: ПЛК не подтвердил ${value} (сейчас ${actual})`);
+          dispatch('popup/show', {
+            message: `${ROLE_TITLES[role] || 'Значение'}: кондиционер не подтвердил изменение, показано фактическое значение`,
+            type: 'warning',
+            duration: 4000,
+          }, { root: true });
+        }
+      }, CONFIRM_TIMEOUT_MS));
+
+      try {
+        await dispatch('websocket/send', {
+          type: 'post',
+          request: point.section,
+          name: dID,
+          payload: { room: point.room, item_name: point.item, item_value: value },
+        }, { root: true });
+        logger.info(`[climate] - ${key} (${role}) ← ${value}`);
+      } catch (error) {
+        clearTimer(key);
+        commit('CLEAR_PENDING', key);
+        logger.error(`[climate] - ${key}: команда не отправлена:`, error.message);
+        dispatch('popup/show', { message: 'Команда не отправлена: нет связи с сервером', type: 'error', duration: 3000 }, { root: true });
+      }
+    },
+
+    // Ошибка записи (modbusWriteError: нет прав, недопустимое значение, ПЛК не ответил) — ожидание снимается;
+    // сообщение показывает config/handleServerError
+    handleWriteError({ commit }, payload = {}) {
+      if (!payload.room || !payload.item_name) return;
+      const key = `${payload.room}|${payload.item_name}`;
+      clearTimer(key);
+      commit('CLEAR_PENDING', key);
+    },
+
+    // Пришло значение точки (config/handleValueUpdate): совпало с отправленным — команда подтверждена
+    confirm({ state, commit, rootGetters }) {
+      if (!Object.keys(state.pending).length) return;
+      const config = rootGetters['config/getConfig'](rootGetters.dID);
+      for (const [key, p] of Object.entries(state.pending)) {
+        if (sameValue(p.role, pointValue(config, p.point), p.value)) {
+          clearTimer(key);
+          commit('CLEAR_PENDING', key);
+        }
+      }
+    },
+  },
+
+  getters: {
+    openId: (state) => state.openId,
+    pendingOf: (state) => (point) => (point ? state.pending[pointKey(point)] || null : null),
+  },
+};

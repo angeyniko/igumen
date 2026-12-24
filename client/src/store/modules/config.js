@@ -408,6 +408,10 @@ export default {
         await dispatch('paramTitles/handleError', response.payload || {}, { root: true });
         return;
       }
+      // Команда кондиционера не записана: снять ожидание (сообщение — ниже, как для любой записи)
+      if (request === 'modbusWriteError') {
+        await dispatch('climate/handleWriteError', response.payload || {}, { root: true });
+      }
       dispatch('popup/show', { message, type: 'error', duration: 3000 }, { root: true });
 
       // Ошибка самого get-запроса: перезапрос снова вернул бы ошибку (бесконечный цикл)
@@ -487,7 +491,7 @@ export default {
       commit('SET_ALL_SETPOINTS', Array.from(setpoints));
     },
 
-    handleValueUpdate({ commit, rootGetters }, { dID, payload, type }) {
+    handleValueUpdate({ commit, dispatch, rootGetters }, { dID, payload, type }) {
       const settingsData = rootGetters.getSetpointsManager?.settingsData;
       if (!dID || !payload || !type) {
         logger.error('[config] - handleValueUpdate - невалидные параметры:', { dID, payload, type });
@@ -507,6 +511,8 @@ export default {
           title: payload.title,
           group: payload.group,
         });
+        // Значение кондиционера, которое ждёт подтверждения ПЛК (store/modules/climate.js)
+        dispatch('climate/confirm', null, { root: true });
         return;
       }
 

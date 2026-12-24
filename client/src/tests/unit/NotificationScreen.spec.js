@@ -215,3 +215,24 @@ describe('NotificationScreen: название параметра', () => {
   });
 });
 
+
+describe('NotificationScreen: варианты значения (режим кондиционера)', () => {
+  // eslint-disable-next-line global-require
+  const { MODE } = require('./climateFixtures');
+  const MODE_TARGET = {
+    id: 'room01:system:dMode07', room: 'room01', section: 'system', item: 'dMode07', group: 'Гостиная',
+    roomTitle: 'Гостиная', title: 'Режим', unit: '', value: 4, options: MODE,
+  };
+
+  test('значение выбирается вариантом, «Сейчас» — подписью; сохраняется код', async () => {
+    const { wrapper, posts, close } = await setup({ target: MODE_TARGET });
+    await wrapper.find('[data-test="enabled"]').setValue(true);
+    expect(wrapper.find('[data-test="value"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="option-4"]').classes()).toContain('active');
+    expect(wrapper.text()).toContain('Сейчас: Охлаждение');
+    await wrapper.find('[data-test="op-eq"]').trigger('click');
+    await wrapper.find('[data-test="option-1"]').trigger('click');
+    await close();
+    expect(posts()[0]).toMatchObject({ action: 'create', configData: { item: 'dMode07', condition: { op: 'eq', value: 1 } } });
+  });
+});

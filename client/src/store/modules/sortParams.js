@@ -33,6 +33,7 @@ const SENSOR_TITLES = {
   dConnect: 'Подключение',
   dErrStat: 'Ошибка',
   dErrCode: 'Код ошибки',
+  dAutoMng: 'Автоуправление',
   dSeason: 'Сезон',
   sSeason: 'Сезон пользователя',
   dPidStatus: 'Статус ПИД',

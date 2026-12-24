@@ -1,0 +1,104 @@
+// src/utils/climate.js
+// Кондиционеры объекта: описание из конфигурации (config.climate, его собирает сервер по карте Modbus,
+// server/docs/climate.md) и значения их точек.
+//
+//   config.climate = { K1: { title, room, points: { power, mode, fan, setpoint, temp, link, auto, errStatus, errCode } } }
+//   точка: { room, section, item, writable, level?, options?: [{ value, label }], min?, max?, step? }
+//
+// Записывать можно только точки writable; уровень пользователя — не ниже point.level
+// (сервер проверяет то же самое и отвечает modbusWriteError с кодом FORBIDDEN).
+
+export const CLIMATE_KEY = 'climate';
+
+// Роли точек на панели (порядок блоков) и их подписи
+export const CONTROL_ROLES = ['power', 'setpoint', 'mode', 'fan'];
+export const ROLE_TITLES = {
+  power: 'Питание',
+  setpoint: 'Уставка',
+  mode: 'Режим',
+  fan: 'Скорость вентилятора',
+  temp: 'Температура',
+  link: 'Связь',
+  auto: 'Автоуправление',
+  errStatus: 'Статус ошибки',
+  errCode: 'Код ошибки',
+};
+
+const ROOM_KEY_RE = /^room\d+$/;
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// Ключ точки для поиска и ожидания подтверждения: room|item
+export const pointKey = (point) => `${point.room}|${point.item}`;
+
+// Установки объекта: [{ id, title, room, points }] (точки без room/section/item отбрасываются)
+export function climateUnits(config) {
+  const block = config?.[CLIMATE_KEY];
+  if (!isObj(block)) return [];
+  const units = [];
+  for (const [id, raw] of Object.entries(block)) {
+    if (!isObj(raw) || !isObj(raw.points)) continue;
+    const points = {};
+    for (const [role, p] of Object.entries(raw.points)) {
+      if (isObj(p) && ROOM_KEY_RE.test(String(p.room)) && p.section && p.item) points[role] = p;
+    }
+    if (!Object.keys(points).length) continue;
+    units.push({ id, title: raw.title || `Кондиционер ${id}`, room: raw.room, points });
+  }
+  return units;
+}
+
+export function findUnit(config, id) {
+  return climateUnits(config).find((u) => u.id === id) || null;
+}
+
+// Точка room|section|item → { unitId, role, point } (плашки главного экрана открывают по ней панель)
+export function climateIndex(config) {
+  const index = {};
+  for (const unit of climateUnits(config)) {
+    for (const [role, point] of Object.entries(unit.points)) {
+      index[`${point.room}|${point.section}|${point.item}`] = { unitId: unit.id, role, point };
+    }
+  }
+  return index;
+}
+
+// Точка room|item → { role, point } (сценарии и уведомления: выбор из вариантов, уровень записи)
+export function climatePoints(config) {
+  const out = {};
+  for (const unit of climateUnits(config)) {
+    for (const [role, point] of Object.entries(unit.points)) out[pointKey(point)] = { role, point };
+  }
+  return out;
+}
+
+// Текущее значение точки из конфигурации (undefined — значения ещё нет)
+export function pointValue(config, point) {
+  const entry = point ? config?.[point.room]?.[point.section]?.[point.item] : undefined;
+  return isObj(entry) ? entry.value : entry;
+}
+
+// Вкл/выкл: с ПЛК приходит 1/0, из других источников — true/false или 'ON'/'OFF'
+export function isOn(value) {
+  if (value === true || value === 'ON') return true;
+  if (value === false || value === 'OFF' || value === null || value === undefined || value === '') return false;
+  return Number(value) !== 0 && !Number.isNaN(Number(value));
+}
+
+// Подпись варианта (режим, скорость); нет варианта — само значение
+export function optionLabel(point, value) {
+  if (value === null || value === undefined || value === '') return '—';
+  const option = (point?.options || []).find((o) => o.value === Number(value));
+  return option ? option.label : String(value);
+}
+
+// Совпадает ли значение точки с ожидаемым (ПЛК отдаёт 1/0 вместо true/false, числа — строкой)
+export function sameValue(role, a, b) {
+  if (a === undefined || a === null || b === undefined || b === null) return false;
+  if (role === 'power') return isOn(a) === isOn(b);
+  return Number(a) === Number(b);
+}
+
+// Можно ли пользователю этого уровня менять точку
+export function canWrite(point, level) {
+  return Boolean(point?.writable) && (Number(level) || 0) >= (point.level || 1);
+}

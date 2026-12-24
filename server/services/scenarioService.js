@@ -4,14 +4,17 @@
 //   Vue post/scenarios ─▶ applyChange ─▶ scenarioStore (<dID>_scenarios.json)
 //                                   ├─▶ response/scenarios — всем Vue этого dID с уровнем ≥ 2
 //                                   └─▶ движок сценариев (scenarioEngine) разбирает их заново
+// Действие «изменить» в точку с уровнем записи выше уровня автора (питание и режим кондиционера —
+// с уровня 3, docs/climate.md) не сохраняется: сценарий не должен обходить права приложения.
 'use strict';
 
 const WebSocket = require('ws');
 const logger = require('./logger.js');
+const { requiredLevels } = require('./climateMap.js');
 
 const VIEW_LEVEL = 2; // как get/scenarios в REQUIRED_LEVEL
 
-function createScenarioService({ store, wsManager, auth, onChange = () => {} }) {
+function createScenarioService({ store, wsManager, auth, onChange = () => {}, readConfig = async () => ({}) }) {
   function send(ws, raw) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
     ws.send(raw);
@@ -34,8 +37,23 @@ function createScenarioService({ store, wsManager, auth, onChange = () => {} }) 
     return sent;
   }
 
+  // Точки действий set сценария, в которые автору писать нельзя
+  async function checkActionLevels(dID, sc, actor) {
+    if (!actor) return;
+    const levels = requiredLevels((await readConfig(dID))?.climate);
+    const denied = [...(sc?.then || []), ...(sc?.else || [])]
+      .map((a) => a && a.set)
+      .filter((ref) => ref && levels[`${ref.room}|${ref.item}`] > (actor.level || 0));
+    if (!denied.length) return;
+    const need = Math.max(...denied.map((ref) => levels[`${ref.room}|${ref.item}`]));
+    const e = new Error(`Действие «изменить» для ${denied.map((r) => r.item).join(', ')} доступно с уровня ${need}`);
+    e.code = 'FORBIDDEN_POINT';
+    throw e;
+  }
+
   // action: create | edit | delete | enable | settings
   async function applyChange(dID, action, configData = {}, actor = null) {
+    if (action === 'create' || action === 'edit') await checkActionLevels(dID, configData, actor);
     let result;
     switch (action) {
       case 'create': result = await store.save(dID, configData, actor, { mustBeNew: true }); break;
@@ -71,6 +89,7 @@ function get() {
       wsManager: require('../classes/wsManager.js'),
       auth: require('./auth.js'),
       onChange: (dID) => require('./scenarioEngine.js').get().onScenariosChanged(dID),
+      readConfig: async (dID) => (await require('./configStore').readFileIfExists(dID, 'config'))?.data || {},
     });
   }
   return instance;

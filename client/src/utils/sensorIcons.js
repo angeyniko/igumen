@@ -23,6 +23,7 @@ export const SENSOR_ICON_BY_KEY = {
   dConnect: 'wifi',
   dErrStat: 'warning',
   dErrCode: 'error-code',
+  dAutoMng: 'chip',
   // актуаторы
   aLamp: 'bulb',
   aFan: 'fan',

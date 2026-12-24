@@ -315,6 +315,7 @@ export default {
       commit('scenarios/RESET', null, { root: true });
       commit('modes/RESET', null, { root: true });
       commit('paramTitles/RESET', null, { root: true });
+      commit('climate/RESET', null, { root: true });
       dispatch('dropdown/hide', null, { root: true });
     },
 

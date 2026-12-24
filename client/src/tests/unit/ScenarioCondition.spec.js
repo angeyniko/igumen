@@ -181,3 +181,30 @@ describe('DurationInput', () => {
     expect(e.find('select').element.value).toBe('60');
   });
 });
+
+describe('варианты значения (режим, скорость кондиционера)', () => {
+  // eslint-disable-next-line global-require
+  const { pointOptions } = require('@/utils/scenarioModel');
+  // eslint-disable-next-line global-require
+  const { climateConfig } = require('./climateFixtures');
+  const OPTS = pointOptions(climateConfig(), { level: 3 });
+  const mode = { room: 'room01', item: 'dMode07' };
+
+  test('условие: только =, ≠, «нет данных»; значение выбирается вариантом', async () => {
+    const w = mount(ScenarioCondition, { props: { node: { point: mode, op: 'eq', value: 4 }, options: OPTS } });
+    expect(w.findAll('[data-test="op"] option').map((o) => o.element.value)).toEqual(['eq', 'ne', 'stale']);
+    expect(w.find('[data-test="value"]').exists()).toBe(false);
+    expect(w.find('[data-test="option-4"]').classes()).toContain('active');
+    await w.find('[data-test="option-1"]').trigger('click');
+    expect(last(w)).toMatchObject({ point: mode, op: 'eq', value: 1 });
+  });
+
+  test('действие: выбор варианта; при выборе точки с вариантами — текущее значение точки', async () => {
+    const w = mount(ScenarioAction, { props: { action: { set: mode, value: 4 }, options: OPTS } });
+    expect(w.find('[data-test="value"]').exists()).toBe(false);
+    await w.find('[data-test="option-2"]').trigger('click');
+    expect(last(w)).toMatchObject({ set: mode, value: 2 });
+    w.vm.onTarget(OPTS.find((p) => p.item === 'dFanSp08'));
+    expect(last(w)).toMatchObject({ set: { room: 'room01', item: 'dFanSp08' }, value: 2 });
+  });
+});

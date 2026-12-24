@@ -453,9 +453,17 @@ function modeValues(active) {
   return res;
 }
 
-// Точки конфигурации объекта (<dID>.json) для resolveRef: { 'request|room|item': { request, room, item_name, set } }
+// Точки конфигурации объекта (<dID>.json) для resolveRef: { 'request|room|item': { request, room, item_name, set } }.
+// Записывать можно в setpoints и system, а также в точки кондиционера config.climate с writable
+// (уставка кондиционера лежит в sensors, docs/climate.md).
 function pointsOf(config) {
   const points = Object.create(null);
+  const climateSet = new Set();
+  for (const u of Object.values(config?.climate || {})) {
+    for (const p of Object.values(u?.points || {})) {
+      if (p && p.writable) climateSet.add(`${p.section}|${p.room}|${p.item}`);
+    }
+  }
   for (const [room, data] of Object.entries(config || {})) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) continue;
     for (const request of REQUESTS) {
@@ -463,7 +471,8 @@ function pointsOf(config) {
       if (!items || typeof items !== 'object' || Array.isArray(items)) continue;
       for (const item of Object.keys(items)) {
         if (!NAME_RE.test(item) || !NAME_RE.test(room)) continue;
-        points[`${request}|${room}|${item}`] = { request, room, item_name: item, set: WRITABLE.includes(request) };
+        const key = `${request}|${room}|${item}`;
+        points[key] = { request, room, item_name: item, set: WRITABLE.includes(request) || climateSet.has(key) };
       }
     }
   }

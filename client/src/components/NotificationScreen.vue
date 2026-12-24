@@ -85,6 +85,18 @@
                   @click="form.value = b"
                 >{{ b ? 'ON' : 'OFF' }}</button>
               </template>
+              <!-- Режим, скорость кондиционера: выбор варианта, а не ввод кода -->
+              <template v-else-if="target.options">
+                <button
+                  v-for="o in target.options"
+                  :key="o.value"
+                  type="button"
+                  class="notification-chip"
+                  :class="{ active: form.value === o.value }"
+                  :data-test="`option-${o.value}`"
+                  @click="form.value = o.value"
+                >{{ o.label }}</button>
+              </template>
               <template v-else>
                 <button type="button" class="notification-step" aria-label="Уменьшить" @click="stepValue(-1)">−</button>
                 <input v-model.number="form.value" type="number" step="any" inputmode="decimal" data-test="value" />
@@ -126,6 +138,7 @@ import { clone, validateConditions } from '@/utils/alertConditions';
 import AlertConditions from './AlertConditions.vue';
 import { TITLE_EDIT_LEVEL } from '@/store/modules/paramTitles';
 import logger from '@/store/modules/logger.js';
+import { optionLabel } from '@/utils/climate';
 
 // Значение с плашки: число или 'ON'/'OFF'
 const asBool = (v) => (v === true || v === 'ON' ? true : v === false || v === 'OFF' ? false : null);
@@ -181,6 +194,7 @@ export default {
     currentText() {
       const v = this.target?.value;
       if (v === null || v === undefined || v === '') return '—';
+      if (this.target.options) return optionLabel(this.target, v);
       return `${v}${this.target.unit && typeof v === 'number' ? ` ${this.target.unit}` : ''}`;
     },
   },

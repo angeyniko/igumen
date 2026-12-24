@@ -1066,6 +1066,17 @@ nav a.router-link-exact-active {
 .notification-body::-webkit-scrollbar-track { background: transparent; }
 .notification-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.25); border-radius: 3px; }
 
+/* ===== 6.1.1 ПАНЕЛЬ КОНДИЦИОНЕРА (ClimateScreen.vue) ===== */
+/* Основа — .setpoint-screen и блоки экрана уведомления (.notification-*) */
+.climate-now { display: flex; align-items: baseline; gap: 0.6rem; }
+.climate-now-value { font-size: 2rem; font-weight: 700; }
+.climate-setpoint { min-width: 6rem; text-align: center; font-size: 1.6rem; font-weight: 700; }
+.climate-auto { margin: 0; color: var(--orange); font-weight: 600; }
+.climate-pending { opacity: 0.7; }
+.climate-screen .notification-chip:disabled,
+.climate-screen .notification-step:disabled { opacity: 0.4; cursor: not-allowed; }
+.climate-screen .notification-switch.is-disabled { opacity: 0.5; cursor: not-allowed; }
+
 /* ===== 6.2 ОКНО УВЕДОМЛЕНИЯ (NotificationPopup.vue) ===== */
 /* Над экранами уставки и уведомления (z-index 10000) */
 .notification-popup { z-index: 10001; padding: 1rem; box-sizing: border-box; }

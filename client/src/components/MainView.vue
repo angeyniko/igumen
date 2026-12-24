@@ -117,6 +117,9 @@
 
   <!-- ── Экран настройки уведомления (иконка плашки; тоже рендерится в <body>) ── -->
   <NotificationScreen />
+
+  <!-- ── Панель кондиционера (плашка кондиционера; рендерится в <body>) ── -->
+  <ClimateScreen />
 </template>
 
 <script>
@@ -124,6 +127,7 @@ import logger from '@/store/modules/logger.js';
 import { mapGetters, mapActions } from 'vuex';
 import SetpointScreen from '@/components/SetpointScreen.vue';
 import NotificationScreen from '@/components/NotificationScreen.vue';
+import ClimateScreen from '@/components/ClimateScreen.vue';
 import { nowMoscow } from '@/utils/timeUtils';
 // Вкладки — единый источник с MainBody.vue
 import { MODES } from '@/utils/modes';
@@ -140,7 +144,7 @@ const FIELD_LABELS = {
 
 export default {
   name: 'MainView',
-  components: { SetpointScreen, NotificationScreen },
+  components: { SetpointScreen, NotificationScreen, ClimateScreen },
 
   provide() {
     return {

@@ -2,6 +2,10 @@
   "pollInterval": 3000,
   "republishMs": 60000,
   "maxGap": 0,
+  "climateUnits": {
+    "K1": "Кондиционер K1",
+    "K2": "Кондиционер K2"
+  },
   "tags": [
     {
       "room": "room01",
@@ -30,6 +34,10 @@
       "address": 16430,
       "dataType": "int16",
       "writable": false,
+      "climate": {
+        "unit": "K1",
+        "role": "temp"
+      },
       "comment": "net_K1_TempRoom - K1: температура в помещении"
     },
     {
@@ -42,7 +50,12 @@
       "table": "holding",
       "address": 16426,
       "dataType": "int16",
-      "writable": false,
+      "writable": true,
+      "climate": {
+        "unit": "K1",
+        "role": "power"
+      },
+      "level": 3,
       "comment": "net_K1status - K1: статус"
     },
     {
@@ -56,6 +69,33 @@
       "address": 16427,
       "dataType": "int16",
       "writable": true,
+      "climate": {
+        "unit": "K1",
+        "role": "mode"
+      },
+      "level": 3,
+      "options": [
+        {
+          "value": 0,
+          "label": "Авто"
+        },
+        {
+          "value": 1,
+          "label": "Обогрев"
+        },
+        {
+          "value": 2,
+          "label": "Осушение"
+        },
+        {
+          "value": 3,
+          "label": "Вентиляция"
+        },
+        {
+          "value": 4,
+          "label": "Охлаждение"
+        }
+      ],
       "comment": "net_K1_mode - K1: режим"
     },
     {
@@ -69,6 +109,29 @@
       "address": 16428,
       "dataType": "int16",
       "writable": true,
+      "climate": {
+        "unit": "K1",
+        "role": "fan"
+      },
+      "level": 3,
+      "options": [
+        {
+          "value": 0,
+          "label": "Авто"
+        },
+        {
+          "value": 1,
+          "label": "Низкая"
+        },
+        {
+          "value": 2,
+          "label": "Средняя"
+        },
+        {
+          "value": 3,
+          "label": "Высокая"
+        }
+      ],
       "comment": "net_K1_fanSpeed - K1: скорость вентилятора"
     },
     {
@@ -82,6 +145,13 @@
       "address": 16429,
       "dataType": "int16",
       "writable": true,
+      "climate": {
+        "unit": "K1",
+        "role": "setpoint"
+      },
+      "min": 16,
+      "max": 30,
+      "step": 1,
       "comment": "net_K1_SetTemp - K1: уставка температуры"
     },
     {
@@ -95,7 +165,28 @@
       "address": 16431,
       "dataType": "int16",
       "writable": false,
+      "climate": {
+        "unit": "K1",
+        "role": "link"
+      },
       "comment": "net_K1Connect - K1: связь"
+    },
+    {
+      "room": "room01",
+      "request": "system",
+      "item_name": "dAutoMng17",
+      "item_type": "bool",
+      "title": "K1_autoMng",
+      "group": "K1",
+      "table": "holding",
+      "address": 16384,
+      "dataType": "int16",
+      "writable": false,
+      "climate": {
+        "unit": "K1",
+        "role": "auto"
+      },
+      "comment": "net_K1_autoMng - K1: автоуправление ПЛК (true — значения задаёт ПЛК)"
     },
     {
       "room": "room01",
@@ -108,6 +199,10 @@
       "address": 16437,
       "dataType": "int16",
       "writable": false,
+      "climate": {
+        "unit": "K1",
+        "role": "errStatus"
+      },
       "comment": "net_K1_errStatus - K1: статус ошибки"
     },
     {
@@ -121,6 +216,10 @@
       "address": 16438,
       "dataType": "int16",
       "writable": false,
+      "climate": {
+        "unit": "K1",
+        "role": "errCode"
+      },
       "comment": "net_K1_errCode - K1: код ошибки"
     },
     {
@@ -165,7 +264,12 @@
       "table": "holding",
       "address": 16422,
       "dataType": "int16",
-      "writable": false,
+      "writable": true,
+      "climate": {
+        "unit": "K2",
+        "role": "power"
+      },
+      "level": 3,
       "comment": "net_K2_status - K2: статус"
     },
     {
@@ -179,6 +283,33 @@
       "address": 16423,
       "dataType": "int16",
       "writable": true,
+      "climate": {
+        "unit": "K2",
+        "role": "mode"
+      },
+      "level": 3,
+      "options": [
+        {
+          "value": 0,
+          "label": "Авто"
+        },
+        {
+          "value": 1,
+          "label": "Обогрев"
+        },
+        {
+          "value": 2,
+          "label": "Осушение"
+        },
+        {
+          "value": 3,
+          "label": "Вентиляция"
+        },
+        {
+          "value": 4,
+          "label": "Охлаждение"
+        }
+      ],
       "comment": "net_K2mode - K2: режим"
     },
     {
@@ -192,6 +323,29 @@
       "address": 16424,
       "dataType": "int16",
       "writable": true,
+      "climate": {
+        "unit": "K2",
+        "role": "fan"
+      },
+      "level": 3,
+      "options": [
+        {
+          "value": 0,
+          "label": "Авто"
+        },
+        {
+          "value": 1,
+          "label": "Низкая"
+        },
+        {
+          "value": 2,
+          "label": "Средняя"
+        },
+        {
+          "value": 3,
+          "label": "Высокая"
+        }
+      ],
       "comment": "net_K2fanSpeed - K2: скорость вентилятора"
     },
     {
@@ -205,6 +359,13 @@
       "address": 16425,
       "dataType": "int16",
       "writable": true,
+      "climate": {
+        "unit": "K2",
+        "role": "setpoint"
+      },
+      "min": 16,
+      "max": 30,
+      "step": 1,
       "comment": "net_K2SetTemp - K2: уставка температуры"
     },
     {
@@ -218,7 +379,28 @@
       "address": 16432,
       "dataType": "int16",
       "writable": false,
+      "climate": {
+        "unit": "K2",
+        "role": "link"
+      },
       "comment": "net_K2Connect - K2: связь"
+    },
+    {
+      "room": "room02",
+      "request": "system",
+      "item_name": "dAutoMng18",
+      "item_type": "bool",
+      "title": "K2_autoMng",
+      "group": "K2",
+      "table": "holding",
+      "address": 16385,
+      "dataType": "int16",
+      "writable": false,
+      "climate": {
+        "unit": "K2",
+        "role": "auto"
+      },
+      "comment": "net_K2_autoMng - K2: автоуправление ПЛК (true — значения задаёт ПЛК)"
     },
     {
       "room": "room02",
@@ -231,6 +413,10 @@
       "address": 16439,
       "dataType": "int16",
       "writable": false,
+      "climate": {
+        "unit": "K2",
+        "role": "errStatus"
+      },
       "comment": "net_K2_errStatus - K2: статус ошибки"
     },
     {
@@ -244,6 +430,10 @@
       "address": 16440,
       "dataType": "int16",
       "writable": false,
+      "climate": {
+        "unit": "K2",
+        "role": "errCode"
+      },
       "comment": "net_K2_errCode - K2: код ошибки"
     },
     {
@@ -257,6 +447,10 @@
       "address": 16443,
       "dataType": "int16",
       "writable": false,
+      "climate": {
+        "unit": "K2",
+        "role": "temp"
+      },
       "comment": "net_K2_TempRoom - K2: температура в помещении"
     },
     {

@@ -209,6 +209,35 @@ describe('точки и значения конфигурации объекта
     expect(p['system|room01|aLamp01'].set).toBe(true);
   });
 
+  test('pointsOf: точка кондиционера с writable (уставка в sensors) — можно записывать; действие компилируется', () => {
+    const withClimate = {
+      ...config,
+      climate: {
+        K1: {
+          points: {
+            setpoint: { room: 'room01', section: 'sensors', item: 'dTemp01', writable: true, level: 1 },
+            temp: { room: 'room01', section: 'sensors', item: 'dMove01', writable: false },
+          },
+        },
+      },
+    };
+    const p = SCN.pointsOf(withClimate);
+    expect(p['sensors|room01|dTemp01'].set).toBe(true);
+    expect(p['sensors|room01|dMove01'].set).toBe(false);
+    const r = SCN.compileScenario('ac', {
+      when: { point: { room: 'room01', item: 'dMove01' }, op: 'eq', value: true },
+      then: [{ set: { room: 'room01', item: 'dTemp01' }, value: 22 }],
+    }, { points: p }, SCN.DEFAULTS);
+    expect(r.ok).toBe(true);
+    expect(r.sc.then[0]).toMatchObject({ k: 'set', key: 'sensors|room01|dTemp01', value: 22 });
+    // без описания кондиционера в датчик не пишут
+    const plain = SCN.compileScenario('ac', {
+      when: { point: { room: 'room01', item: 'dMove01' }, op: 'eq', value: true },
+      then: [{ set: { room: 'room01', item: 'dTemp01' }, value: 22 }],
+    }, { points: SCN.pointsOf(config) }, SCN.DEFAULTS);
+    expect(plain.ok).toBe(false);
+  });
+
   test('valuesOf: числовые строки и ON/OFF приводятся; stamp меняется с lastUpdate', () => {
     const v = SCN.valuesOf(config);
     expect(v['sensors|room01|dTemp01'].value).toBe(21.5);

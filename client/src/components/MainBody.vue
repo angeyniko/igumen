@@ -20,7 +20,7 @@
           <MainBodyValue
             v-for="item in group.items"
             :key="itemId(item)"
-            :value="item.value"
+            :value="item.valueText ?? item.value"
             :unit="item.unit"
             :paramTitle="item.paramTitle"
             :paramKey="item.paramKey"
@@ -47,6 +47,7 @@ import logger from '../store/modules/logger.js';
 import { parseMoscowDate } from '@/utils/timeUtils';
 import { COMMON_KEY, DEFAULT_TAB, TAB_KEYS, getTab } from '@/utils/mainTabs';
 import { notificationId } from '@/store/modules/notifications';
+import { climateIndex, optionLabel } from '@/utils/climate';
 
 // Настраивать уведомления может пользователь уровня 2 и выше (как и сервер: post/notification)
 const NOTIFICATION_EDIT_LEVEL = 2;
@@ -95,6 +96,11 @@ export default {
 
     hasConfig() {
       return !!this.config && Object.keys(this.config).length > 0;
+    },
+
+    // Точки кондиционеров (config.climate): 'room|section|item' → { unitId, role, point }
+    climate() {
+      return climateIndex(this.config);
     },
 
     // Пока конфиг не пришёл — «Загрузка…», а не пустое состояние
@@ -170,6 +176,7 @@ export default {
         title: item.paramTitle || item.paramKey,
         unit: item.unit || '',
         value: item.value,
+        options: item.options,
       });
     },
 
@@ -195,6 +202,9 @@ export default {
         roomKey: null,
         section: null,
         deviceKey: null,
+        valueText: null,   // подпись значения вместо самого значения (вариант режима, скорости)
+        options: null,     // варианты значения [{ value, label }] (режим, скорость кондиционера)
+        climateId: null,   // плашка кондиционера: нажатие открывает его панель (ClimateScreen)
         ...overrides,
       };
     },
@@ -329,6 +339,8 @@ export default {
 
         const meta = roomMeta[`${sectionKey}|${itemKey}`] || {};
         const title = meta.title || this.getSensorTitle(itemKey);
+        const climate = this.climate[`${roomKey}|${sectionKey}|${itemKey}`];
+        const value = this.getSensorValue(itemData?.type, itemData);
 
         items.push(this._buildItem({
           key: itemKey.slice(1).replace(STRIP_DIGITS, ''),
@@ -336,7 +348,11 @@ export default {
           paramType: itemData?.type,
           paramKey: itemKey,
           section: sectionKey,
-          value: this.getSensorValue(itemData?.type, itemData),
+          value,
+          // Режим и скорость кондиционера на плашке — подписью варианта («Охлаждение»), а не кодом;
+          // value остаётся числом (уведомления сравнивают код)
+          valueText: climate?.point.options && value !== null ? optionLabel(climate.point, value) : null,
+          options: climate?.point.options || null,
           setValue,
           setpointKey,
           unit: this.getUnit(itemKey),
@@ -345,6 +361,7 @@ export default {
           roomGroup: room.group,
           roomId: room.id,
           roomKey,
+          climateId: climate?.unitId || null,
         }));
       }
       return items;
@@ -356,6 +373,12 @@ export default {
     },
 
     selectItem(item) {
+      // Плашка кондиционера: сразу его панель (уставку, режим, скорость и питание меняют там)
+      if (item.climateId) {
+        this.clearSelection();
+        this.$store.dispatch('climate/open', item.climateId);
+        return;
+      }
       const id = this.itemId(item);
 
       if (this.doubleClickTimer && this.pendingItem === id) {
