@@ -5,6 +5,8 @@
 //   sections      — секции комнаты, из которых строятся карточки
 //   common        — true: данные берутся не из комнат roomNN, а из корневого объекта `common`
 //   withSetpoint  — подбирать ли парную уставку (карточки можно открывать и править)
+//   climateRoles  — роли точек кондиционеров (utils/climate.js) из других секций комнаты, которые
+//                   показываются на вкладке после её секций (питание, режим, скорость лежат в system)
 
 export const COMMON_KEY = 'common';
 export const TAB_STORAGE_KEY = 'mainViewTab';
@@ -14,6 +16,7 @@ export const MAIN_TABS = [
     key: 'control',
     label: 'Панель управления',
     sections: ['sensors'],
+    climateRoles: ['power', 'mode', 'fan'],
     common: false,
     withSetpoint: true,
     emptyText: 'Нет данных для отображения',

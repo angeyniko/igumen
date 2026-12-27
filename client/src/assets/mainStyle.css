@@ -183,13 +183,19 @@ body,
      Все темы — окна сообщений и уведомлений (PopupMenu, NotificationPopup) в том же стиле: тёмное стекло
              вместо --header_color, светлый текст (раньше тёмный на тёмном), заголовок шрифтом шапки,
              оранжевая линия под заголовком, кнопка «Закрыть» оранжевая вместо фиолетовой; полоса типа
-             окна сверху тоньше (3px). Своё сообщение уведомления — крупно первой строкой. */
+             окна сверху тоньше (3px). Своё сообщение уведомления — крупно первой строкой.
+
+   Изменения 7 (27.12.2026):
+     По умолчанию — снова тёмный фон (--background_color, #1E1E31): с версии 3.0.0 правило фона было
+             испорчено (background-image: var(--background-color, 0.6)), и страница становилась белой.
+     Строка «Режим: …» под шапкой главного экрана убрана (стили .modes-strip удалены). */
 .app.bg-theme--default {
   --glass: rgba(120, 120, 128, 0.34);
   --glass-strong: rgba(120, 120, 128, 0.5);
   --room-title-color: #E0DFE7;               /* подписи комнат светлые: на тёмном фоне тёмно-серые не видны */
   --room-title-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
-  background-image: var(--background-color, 0.6);
+  background-image: none;
+  background-color: var(--background_color); /* тёмный фон #1E1E31 */
 }
 .app.bg-theme--color {
   --glass: rgba(120, 120, 128, 0.34);
@@ -1251,27 +1257,6 @@ nav a.router-link-exact-active {
 .mode-history li { display: flex; flex-wrap: wrap; gap: 0.6rem; font-size: 0.9rem; }
 .scenario-log { max-height: 20rem; overflow-y: auto; margin-bottom: 0.6rem; }
 
-/* Строка режимов под шапкой главного экрана (MainView.vue): нажатие — экран «Режимы» */
-.modes-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  margin: 0.35rem auto 0;
-  padding: 0.2rem 0.8rem;
-  background: var(--glass, rgba(255, 255, 255, 0.6));
-  border: none;
-  border-radius: 1rem;
-  color: inherit;
-  font: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-.modes-strip-label { opacity: calc(0.7 + var(--glass-muted-lift, 0)); }
-.modes-strip-item { font-weight: 600; }
-.modes-strip-item--guard { color: var(--red); }
-.modes-strip-item--none { font-weight: 400; opacity: 0.7; }
 
 /* ===== 7. POPUP И ВЫПАДАЮЩЕЕ МЕНЮ ===== */
 /* Окна сообщений (PopupMenu.vue) и уведомлений (NotificationPopup.vue) — в стиле экранов приложения:

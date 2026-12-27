@@ -129,4 +129,5 @@ pnpm build                      # сборка в client/dist (приложен�
 - [client/claud_rules.md](client/claud_rules.md) — архитектура клиента и правила изменений.
 - [server/rules.md](server/rules.md) — правила сервера.
 - [server/docs/](server/docs/) — уведомления, сценарии, режимы, свои названия, кондиционеры, Modbus RTU.
+- [docs/orangepi-sd-card.md](docs/orangepi-sd-card.md) — Orange Pi: разделы карты памяти (`/serve`), проверка на ошибки, восстановление.
 - [server/conf_example](server/conf_example), [client/example.env](client/example.env) — все настройки с пояснениями.

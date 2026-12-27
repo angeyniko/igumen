@@ -68,24 +68,6 @@
         </div>
       </div>
       <p class="header-divider"></p>
-      <!-- Режимы работы на главном экране: нажатие — экран «Режимы» -->
-      <button
-        v-if="showTabs && modesLoaded"
-        type="button"
-        class="modes-strip"
-        data-test="modes-strip"
-        :aria-label="`Режимы работы: ${modesText}. Открыть экран режимов.`"
-        @click="$router.push({ name: 'Modes' })"
-      >
-        <span class="modes-strip-label">Режим:</span>
-        <span v-if="!activeModes.length" class="modes-strip-item modes-strip-item--none">не выбран</span>
-        <span
-          v-for="m in activeModes"
-          :key="m.id"
-          class="modes-strip-item"
-          :class="`modes-strip-item--${m.id}`"
-        >{{ m.icon }} {{ m.title }}</span>
-      </button>
     </header>
 
     <!-- ── ТЕЛО ─────────────────────────────────────────────────────── -->
@@ -130,7 +112,6 @@ import NotificationScreen from '@/components/NotificationScreen.vue';
 import ClimateScreen from '@/components/ClimateScreen.vue';
 import { nowMoscow } from '@/utils/timeUtils';
 // Вкладки — единый источник с MainBody.vue
-import { MODES } from '@/utils/modes';
 import { TAB_KEYS, TAB_STORAGE_KEY, DEFAULT_TAB, getTab, readSavedTab } from '@/utils/mainTabs';
 
 // Подписи редактируемого поля на экране изменения значения (когда правится не уставка)
@@ -202,17 +183,6 @@ export default {
       const target = this.$router.getRoutes().find((r) => r.name === name);
       if (!target || (target.meta?.requiredLevel || 1) > (this.level || 0)) return null;
       return { name, title: target.meta?.title || name };
-    },
-
-    modesLoaded() {
-      return this.$store.getters['modes/loaded'];
-    },
-    activeModes() {
-      const active = this.$store.getters['modes/active'] || [];
-      return MODES.filter((m) => active.includes(m.id));
-    },
-    modesText() {
-      return this.activeModes.map((m) => m.title).join(', ') || 'не выбран';
     },
 
     tabKeys() {

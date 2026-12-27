@@ -311,6 +311,7 @@ export default {
         for (const sectionKey of tab.sections) {
           items.push(...this._collectItems(roomKey, room, sectionKey, tab.withSetpoint, now));
         }
+        items.push(...this._climateItems(roomKey, room, tab, now));
         if (!items.length) continue;
 
         groups.push({
@@ -329,42 +330,57 @@ export default {
       const sectionData = room[sectionKey];
       if (!sectionData || typeof sectionData !== 'object') return [];
 
-      const roomMeta = room._meta || {};
+      return Object.entries(sectionData).map(([itemKey, itemData]) =>
+        this._roomItem(roomKey, room, sectionKey, itemKey, itemData, withSetpoint, now));
+    },
+
+    // Точки кондиционеров комнаты из других секций (tab.climateRoles): на «Панели управления» —
+    // питание, режим и скорость, которые лежат в system. Порядок — как в climateRoles;
+    // точки секций самой вкладки сюда не попадают (они уже есть в _collectItems).
+    _climateItems(roomKey, room, tab, now) {
       const items = [];
-
-      for (const [itemKey, itemData] of Object.entries(sectionData)) {
-        const { setValue, setpointKey } = withSetpoint
-          ? this._resolveSetpoint(room, itemKey)
-          : { setValue: null, setpointKey: null };
-
-        const meta = roomMeta[`${sectionKey}|${itemKey}`] || {};
-        const title = meta.title || this.getSensorTitle(itemKey);
-        const climate = this.climate[`${roomKey}|${sectionKey}|${itemKey}`];
-        const value = this.getSensorValue(itemData?.type, itemData);
-
-        items.push(this._buildItem({
-          key: itemKey.slice(1).replace(STRIP_DIGITS, ''),
-          paramTitle: title,
-          paramType: itemData?.type,
-          paramKey: itemKey,
-          section: sectionKey,
-          value,
-          // Режим и скорость кондиционера на плашке — подписью варианта («Охлаждение»), а не кодом;
-          // value остаётся числом (уведомления сравнивают код)
-          valueText: climate?.point.options && value !== null ? optionLabel(climate.point, value) : null,
-          options: climate?.point.options || null,
-          setValue,
-          setpointKey,
-          unit: this.getUnit(itemKey),
-          timeDiff: this.getTimeDiff(itemData?.lastUpdate, now),
-          roomTitle: room.title,
-          roomGroup: room.group,
-          roomId: room.id,
-          roomKey,
-          climateId: climate?.unitId || null,
-        }));
+      for (const role of tab.climateRoles || []) {
+        for (const { role: r, point } of Object.values(this.climate)) {
+          if (r !== role || point.room !== roomKey || tab.sections.includes(point.section)) continue;
+          const itemData = room[point.section]?.[point.item];
+          if (itemData === undefined) continue;
+          items.push(this._roomItem(roomKey, room, point.section, point.item, itemData, false, now));
+        }
       }
       return items;
+    },
+
+    _roomItem(roomKey, room, sectionKey, itemKey, itemData, withSetpoint, now) {
+      const { setValue, setpointKey } = withSetpoint
+        ? this._resolveSetpoint(room, itemKey)
+        : { setValue: null, setpointKey: null };
+
+      const meta = (room._meta || {})[`${sectionKey}|${itemKey}`] || {};
+      const title = meta.title || this.getSensorTitle(itemKey);
+      const climate = this.climate[`${roomKey}|${sectionKey}|${itemKey}`];
+      const value = this.getSensorValue(itemData?.type, itemData);
+
+      return this._buildItem({
+        key: itemKey.slice(1).replace(STRIP_DIGITS, ''),
+        paramTitle: title,
+        paramType: itemData?.type,
+        paramKey: itemKey,
+        section: sectionKey,
+        value,
+        // Режим и скорость кондиционера на плашке — подписью варианта («Охлаждение»), а не кодом;
+        // value остаётся числом (уведомления сравнивают код)
+        valueText: climate?.point.options && value !== null ? optionLabel(climate.point, value) : null,
+        options: climate?.point.options || null,
+        setValue,
+        setpointKey,
+        unit: this.getUnit(itemKey),
+        timeDiff: this.getTimeDiff(itemData?.lastUpdate, now),
+        roomTitle: room.title,
+        roomGroup: room.group,
+        roomId: room.id,
+        roomKey,
+        climateId: climate?.unitId || null,
+      });
     },
 
     // Сравнение по ключу, а не по ссылке: groupedView пересобирается при каждом обновлении

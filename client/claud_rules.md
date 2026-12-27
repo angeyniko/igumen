@@ -106,7 +106,7 @@ src/
 
 ```
 src/components/
-  MainView.vue              ← Оболочка (бывший DashBoard.vue): шапка, строка режимов, router-view, экраны уставки и уведомления
+  MainView.vue              ← Оболочка (бывший DashBoard.vue): шапка, router-view, экраны уставки и уведомления
   MainBody.vue              ← Карточки значений, сгруппированные по выбранному типу группировки; иконка плашки → уведомление
   SensorIcon.vue            ← Иконка датчика/актуатора/уставки (<use> на спрайт; цвет через color/state/accent)
   SensorIconSprite.vue      ← SVG-спрайт иконок (монтируется один раз в App.vue)
@@ -521,7 +521,7 @@ redirectPath        ← путь для редиректа после логин
   Вкладки и подписи — только из `utils/mainTabs.js`. На остальных экранах — `<h2>{{ headerTitle }}</h2>` в `.header-center`
 - Меню шапки: `Профиль`, `Сценарии` (с уровня 2), `Настройки`, `Выйти` (actions `profile`, `scenarios`, `settings`, `logout`).
   Режим устройства и тема фона выбираются на странице «Настройки» (`AppSettings.vue`)
-- Под шапкой главного экрана — строка «Режим: …» (`modes/active`); нажатие — экран «Режимы»
+- Строки режимов под шапкой главного экрана нет (убрана 27.12.2026); экран «Режимы» — из «Сценариев» (`switchTo`)
 - `NotificationScreen` монтируется в `MainView` (рендерится в `<body>`), открывается `notifications/openEditor`
 - На `SetpointScreen` передаётся `:mobile="isMobile"`
 
@@ -570,7 +570,7 @@ store actions → websocket/send
 
   | key | Источник | Уставки |
   |-----|----------|---------|
-  | `control` | комнаты `roomNN`, секция `sensors` | да |
+  | `control` | комнаты `roomNN`, секция `sensors` + точки кондиционера `power`, `mode`, `fan` (`climateRoles`) | да (только для `sensors`) |
   | `devices` | комнаты `roomNN`, секция `system` | нет |
   | `general` | корневой объект `common`, секция `system` | нет |
 

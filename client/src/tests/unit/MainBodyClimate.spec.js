@@ -10,6 +10,7 @@ jest.mock('@/store/modules/logger', () => ({
 import MainBody from '@/components/MainBody.vue';
 import { climateIndex } from '@/utils/climate';
 import { climateConfig, MODE } from './climateFixtures';
+import { getTab } from '@/utils/mainTabs';
 
 function ctxFor(config) {
   const ctx = {
@@ -20,7 +21,8 @@ function ctxFor(config) {
     selectedItem: null,
     clearSelection: jest.fn(),
   };
-  for (const m of ['_buildItem', '_resolveSetpoint', 'getSensorValue', 'getTimeDiff', 'itemId']) {
+  for (const m of ['_buildItem', '_resolveSetpoint', 'getSensorValue', 'getTimeDiff', 'itemId',
+    '_roomItem', '_collectItems', '_climateItems']) {
     ctx[m] = MainBody.methods[m].bind(ctx);
   }
   return ctx;
@@ -58,5 +60,34 @@ describe('MainBody: плашки кондиционера', () => {
     MainBody.methods.selectItem.call(ctx, { climateId: 'K1', paramKey: 'dMode07' });
     expect(ctx.$store.dispatch).toHaveBeenCalledWith('climate/open', 'K1');
     expect(ctx.clearSelection).toHaveBeenCalled();
+  });
+
+  test('«Панель управления»: после датчиков — питание, режим и скорость кондиционера из system', () => {
+    const cfg = climateConfig({ dMode07: 1 });
+    const ctx = ctxFor(cfg);
+    const groups = MainBody.methods._getRoomData.call(ctx, cfg, getTab('control'), Date.now());
+    const keys = groups.find((g) => g.roomKey === 'room01').items.map((i) => i.paramKey);
+    const sensors = Object.keys(cfg.room01.sensors);
+    expect(keys.slice(0, sensors.length)).toEqual(sensors);
+    expect(keys.slice(sensors.length)).toEqual(['dStatus06', 'dMode07', 'dFanSp08']);
+    const mode = groups[0].items.find((i) => i.paramKey === 'dMode07');
+    expect(mode).toMatchObject({ section: 'system', valueText: 'Обогрев', climateId: 'K1', setpointKey: null });
+  });
+
+  test('«Состояние устройств» не меняется: точки кондиционера по одному разу', () => {
+    const cfg = climateConfig();
+    const ctx = ctxFor(cfg);
+    const groups = MainBody.methods._getRoomData.call(ctx, cfg, getTab('devices'), Date.now());
+    const keys = groups.find((g) => g.roomKey === 'room01').items.map((i) => i.paramKey);
+    expect(keys).toEqual(Object.keys(cfg.room01.system));
+  });
+
+  test('без config.climate на «Панели управления» — только датчики', () => {
+    const cfg = climateConfig();
+    delete cfg.climate;
+    const ctx = ctxFor(cfg);
+    const groups = MainBody.methods._getRoomData.call(ctx, cfg, getTab('control'), Date.now());
+    expect(groups.find((g) => g.roomKey === 'room01').items.map((i) => i.paramKey))
+      .toEqual(Object.keys(cfg.room01.sensors));
   });
 });
