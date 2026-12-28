@@ -1,6 +1,8 @@
 <!-- components/ClimateScreen.vue -->
 <!-- Панель кондиционера: питание, уставка, режим и скорость вентилятора (server/docs/climate.md).
      Открывается нажатием на любую плашку кондиционера (MainBody → climate/open); рендерится в <body>.
+     С плашки управляемого параметра (питание, уставка, режим, скорость) панель показывает только его
+     и причины блокировки; с остальных плашек (температура, связь, ошибка) — всю панель.
      Описание установки — config.climate (собирает сервер по карте Modbus), значения — из конфигурации:
      то, что вернул ПЛК, поэтому изменения с пульта и из меню ПЛК видны сразу.
      Команда уходит сразу (уставка — после паузы в нажатиях); пока ПЛК не вернул значение, оно
@@ -31,7 +33,7 @@
       <div class="notification-body">
         <!-- Состояние -->
         <section class="notification-section">
-          <div class="climate-now">
+          <div v-if="!focus" class="climate-now">
             <span class="climate-now-value" data-test="climate-temp">{{ tempText }}</span>
             <span class="notification-hint">в помещении</span>
           </div>
@@ -43,7 +45,7 @@
         </section>
 
         <!-- Питание -->
-        <section v-if="points.power" class="notification-section">
+        <section v-if="points.power && shows('power')" class="notification-section" data-test="climate-section-power">
           <h3>{{ titles.power }}</h3>
           <label class="notification-switch" :class="{ 'is-disabled': !can('power') }">
             <input
@@ -59,7 +61,7 @@
         </section>
 
         <!-- Уставка -->
-        <section v-if="points.setpoint" class="notification-section">
+        <section v-if="points.setpoint && shows('setpoint')" class="notification-section" data-test="climate-section-setpoint">
           <h3>{{ titles.setpoint }}</h3>
           <div class="notification-value">
             <button
@@ -86,7 +88,7 @@
         </section>
 
         <!-- Режим и скорость: варианты из карты Modbus -->
-        <section v-for="role in optionRoles" :key="role" class="notification-section">
+        <section v-for="role in optionRoles" :key="role" class="notification-section" :data-test="`climate-section-${role}`">
           <h3>{{ titles[role] }}</h3>
           <div class="notification-chips">
             <button
@@ -133,7 +135,7 @@ export default {
 
   computed: {
     ...mapGetters(['dID', 'level']),
-    ...mapGetters('climate', ['openId', 'pendingOf']),
+    ...mapGetters('climate', ['openId', 'focusRole', 'pendingOf']),
     ...mapGetters('config', ['getConfig']),
 
     config() {
@@ -152,8 +154,13 @@ export default {
       const room = this.config?.[this.unit?.room];
       return room?.group || room?.title || '';
     },
+    // Открыли с плашки управляемого параметра — показываем только его (null — всю панель)
+    focus() {
+      const r = this.focusRole;
+      return CONTROL_ROLES.includes(r) && this.points[r] ? r : null;
+    },
     optionRoles() {
-      return ['mode', 'fan'].filter((r) => this.points[r]?.options?.length);
+      return ['mode', 'fan'].filter((r) => this.points[r]?.options?.length && this.shows(r));
     },
 
     // Связь: точки нет или значения ещё нет — считаем, что есть
@@ -191,7 +198,7 @@ export default {
     },
     // Подсказка, если часть управления недоступна по уровню
     lockedByLevel() {
-      const denied = CONTROL_ROLES.filter((r) => this.points[r]?.writable && !canWrite(this.points[r], this.level));
+      const denied = CONTROL_ROLES.filter((r) => this.shows(r) && this.points[r]?.writable && !canWrite(this.points[r], this.level));
       if (!denied.length) return '';
       const need = Math.max(...denied.map((r) => this.points[r].level || 1));
       const list = denied.map((r) => ROLE_TITLES[r].toLowerCase()).join(', ');
@@ -216,6 +223,9 @@ export default {
   },
 
   methods: {
+    shows(role) {
+      return !this.focus || this.focus === role;
+    },
     value(role) {
       return pointValue(this.config, this.points[role]);
     },

@@ -1,6 +1,8 @@
 // store/modules/climate.js
 // Панель кондиционера (components/ClimateScreen.vue, server/docs/climate.md).
 //   openId  — id открытой установки (K1) или null
+//   focusRole — роль плашки, с которой открыли панель (mode, fan, power, setpoint): панель показывает
+//               только этот параметр; null — вся панель (открыли с плашки температуры, связи, ошибки)
 //   pending — { 'room|item': { role, point, value } }: команда отправлена, ПЛК её ещё не вернул
 //
 // Команда — post/<section> { room, item_name, item_value } (как пишет сценарий): сервер пишет в ПЛК
@@ -19,18 +21,20 @@ function clearTimer(key) {
   timers.delete(key);
 }
 
-const initialState = () => ({ openId: null, pending: {} });
+const initialState = () => ({ openId: null, focusRole: null, pending: {} });
 
 export default {
   namespaced: true,
   state: initialState,
 
   mutations: {
-    OPEN(state, id) {
+    OPEN(state, { id, role }) {
       state.openId = id || null;
+      state.focusRole = state.openId && role ? role : null;
     },
     CLOSE(state) {
       state.openId = null;
+      state.focusRole = null;
     },
     SET_PENDING(state, { key, role, point, value }) {
       state.pending = { ...state.pending, [key]: { role, point, value } };
@@ -48,8 +52,10 @@ export default {
   },
 
   actions: {
-    open({ commit }, id) {
-      commit('OPEN', id);
+    // target — id установки ('K1') или { id, role }
+    open({ commit }, target) {
+      const { id, role = null } = typeof target === 'object' && target !== null ? target : { id: target };
+      commit('OPEN', { id, role });
     },
 
     close({ commit }) {
@@ -117,6 +123,7 @@ export default {
 
   getters: {
     openId: (state) => state.openId,
+    focusRole: (state) => state.focusRole,
     pendingOf: (state) => (point) => (point ? state.pending[pointKey(point)] || null : null),
   },
 };

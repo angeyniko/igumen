@@ -205,6 +205,7 @@ export default {
         valueText: null,   // подпись значения вместо самого значения (вариант режима, скорости)
         options: null,     // варианты значения [{ value, label }] (режим, скорость кондиционера)
         climateId: null,   // плашка кондиционера: нажатие открывает его панель (ClimateScreen)
+        climateRole: null, // роль точки (mode, fan, power…): панель показывает только этот параметр
         ...overrides,
       };
     },
@@ -380,6 +381,7 @@ export default {
         roomId: room.id,
         roomKey,
         climateId: climate?.unitId || null,
+        climateRole: climate?.role || null,
       });
     },
 
@@ -389,10 +391,10 @@ export default {
     },
 
     selectItem(item) {
-      // Плашка кондиционера: сразу его панель (уставку, режим, скорость и питание меняют там)
+      // Плашка кондиционера: сразу его панель — только параметр этой плашки (режим, скорость, питание)
       if (item.climateId) {
         this.clearSelection();
-        this.$store.dispatch('climate/open', item.climateId);
+        this.$store.dispatch('climate/open', { id: item.climateId, role: item.climateRole });
         return;
       }
       const id = this.itemId(item);

@@ -656,7 +656,8 @@ this.$store.dispatch('dropdown/show', { items: [{ label, action } | { divider: t
 - **Свои названия** накладываются на `room._meta` (`utils/paramTitles.overlayTitles`) — компоненты читают название как обычно
 - **Кондиционеры** (`server/docs/climate.md`): описание — `config.climate` (собирает сервер по карте Modbus), чтение —
   только через `utils/climate.js`. Плашка точки кондиционера (`MainBody`, `climateId`) открывает `ClimateScreen`
-  (`climate/open`), а не экран уставки. Команда — `climate/send` (`post/<section> { room, item_name, item_value }`);
+  (`climate/open { id, role }`), а не экран уставки; с плашки питания, уставки, режима или скорости панель
+  показывает только этот параметр (`focusRole`), с остальных — всю панель. Команда — `climate/send` (`post/<section> { room, item_name, item_value }`);
   значение на экране — из конфигурации (что вернул ПЛК), отправленное ждёт подтверждения (`pending`, 15 с).
   Режим и скорость показываются подписью варианта (`options`), а в уведомлениях и сценариях выбираются из
   вариантов; `value` плашки остаётся кодом. Права записи (`point.level`, `canWrite`) — подсказка интерфейса,

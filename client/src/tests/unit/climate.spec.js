@@ -96,6 +96,18 @@ describe('store/modules/climate', () => {
     expect(store.getters['climate/openId']).toBeNull();
   });
 
+  test('open с ролью плашки: focusRole; close и open без роли — сброс', () => {
+    const { store } = setup();
+    store.dispatch('climate/open', { id: 'K1', role: 'fan' });
+    expect(store.getters['climate/openId']).toBe('K1');
+    expect(store.getters['climate/focusRole']).toBe('fan');
+    store.dispatch('climate/open', 'K1');
+    expect(store.getters['climate/focusRole']).toBeNull();
+    store.dispatch('climate/open', { id: 'K1', role: 'mode' });
+    store.dispatch('climate/close');
+    expect(store.getters['climate/focusRole']).toBeNull();
+  });
+
   test('send: post в раздел точки с item_name / item_value; ожидание до подтверждения', async () => {
     const { store, send, popup, setValue } = setup();
     await store.dispatch('climate/send', { role: 'mode', point: POINTS.mode, value: 1 });

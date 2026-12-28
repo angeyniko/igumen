@@ -52,13 +52,13 @@ describe('MainBody: плашки кондиционера', () => {
     const cfg = climateConfig();
     delete cfg.climate;
     const items = collect(cfg, 'system');
-    expect(items.dMode07).toMatchObject({ value: 4, valueText: null, climateId: null, options: null });
+    expect(items.dMode07).toMatchObject({ value: 4, valueText: null, climateId: null, climateRole: null, options: null });
   });
 
   test('нажатие на плашку кондиционера сразу открывает его панель', () => {
     const ctx = ctxFor(climateConfig());
-    MainBody.methods.selectItem.call(ctx, { climateId: 'K1', paramKey: 'dMode07' });
-    expect(ctx.$store.dispatch).toHaveBeenCalledWith('climate/open', 'K1');
+    MainBody.methods.selectItem.call(ctx, { climateId: 'K1', climateRole: 'mode', paramKey: 'dMode07' });
+    expect(ctx.$store.dispatch).toHaveBeenCalledWith('climate/open', { id: 'K1', role: 'mode' });
     expect(ctx.clearSelection).toHaveBeenCalled();
   });
 

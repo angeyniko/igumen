@@ -158,3 +158,35 @@ describe('ClimateScreen: ограничения', () => {
     expect($('climate-mode-1').element.disabled).toBe(false);
   });
 });
+
+describe('ClimateScreen: открыта с плашки параметра', () => {
+  const sections = (wrapper) => wrapper.findAll('[data-test^="climate-section-"]').map((w) => w.attributes('data-test'));
+
+  test('режим — только выбор режима, без температуры', async () => {
+    const { wrapper, $ } = await setup({ open: { id: 'K1', role: 'mode' } });
+    expect(sections(wrapper)).toEqual(['climate-section-mode']);
+    expect($('climate-temp').exists()).toBe(false);
+    expect($('climate-mode-4').classes()).toContain('active');
+  });
+
+  test('скорость и питание — только свой параметр', async () => {
+    let r = await setup({ open: { id: 'K1', role: 'fan' } });
+    expect(sections(r.wrapper)).toEqual(['climate-section-fan']);
+    r = await setup({ open: { id: 'K1', role: 'power' } });
+    expect(sections(r.wrapper)).toEqual(['climate-section-power']);
+  });
+
+  test('причины блокировки видны: автоуправление и подсказка уровня только про этот параметр', async () => {
+    let r = await setup({ open: { id: 'K1', role: 'mode' }, values: { dAutoMng17: 1 } });
+    expect(r.$('climate-auto').exists()).toBe(true);
+    expect(r.$('climate-mode-1').element.disabled).toBe(true);
+    r = await setup({ level: 1, open: { id: 'K1', role: 'fan' } });
+    expect(r.$('climate-level-hint').text()).toBe('Скорость вентилятора: изменение доступно пользователям с уровнем 3 и выше.');
+  });
+
+  test('с плашки температуры (не управляемый параметр) — вся панель', async () => {
+    const { wrapper, $ } = await setup({ open: { id: 'K1', role: 'temp' } });
+    expect(sections(wrapper)).toEqual(['climate-section-power', 'climate-section-setpoint', 'climate-section-mode', 'climate-section-fan']);
+    expect($('climate-temp').exists()).toBe(true);
+  });
+});
