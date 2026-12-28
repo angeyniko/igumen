@@ -16,7 +16,7 @@ export const POINTS = {
   setpoint: point('sensors', 'dCurSetpoint02', { writable: true, level: 1, min: 16, max: 30, step: 1 }),
   temp: point('sensors', 'dTemp01'),
   link: point('system', 'dConnect09'),
-  auto: point('system', 'dAutoMng17'),
+  auto: point('system', 'dAutoMng17', { writable: true, level: 3 }),
   errStatus: point('system', 'dErrStat11'),
   errCode: point('system', 'dErrCode12'),
 };

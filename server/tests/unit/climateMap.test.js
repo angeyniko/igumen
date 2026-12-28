@@ -71,6 +71,7 @@ describe('buildClimate / requiredLevels', () => {
     tag('dMode07', 'mode', { writable: true, level: 3, options: MODE }),
     tag('dCurSetpoint02', 'setpoint', { request: 'sensors', writable: true, min: 16, max: 30, step: 1 }),
     tag('dConnect09', 'link', { writable: true }),
+    tag('dAutoMng17', 'auto', { writable: true, level: 3 }),
     tag('dX', 'mode', { writable: true }),                 // вторая роль mode — пропускается
     { dID: 'igumen', room: 'room01', request: 'sensors', item_name: 'dTemp02' }, // не климат
     { ...tag('dStatus03', 'power', { writable: true, level: 3 }), room: 'room02', climate: { unit: 'K2', role: 'power' } },
@@ -88,12 +89,21 @@ describe('buildClimate / requiredLevels', () => {
     expect(c.K1.points.setpoint).toEqual({
       room: 'room01', section: 'sensors', item: 'dCurSetpoint02', writable: true, level: 1, min: 16, max: 30, step: 1,
     });
+    expect(c.K1.points.auto).toEqual({ room: 'room01', section: 'system', item: 'dAutoMng17', writable: true, level: 3 });
     expect(c.K1.points.link.writable).toBe(false); // роль только для чтения, даже если тег записываемый
   });
 
   test('requiredLevels: точки записи с уровнем выше 1', () => {
     const c = cm.buildClimate(tags).igumen;
-    expect(cm.requiredLevels(c)).toEqual({ 'room01|dStatus06': 3, 'room01|dMode07': 3, 'room02|dStatus03': 3 });
+    expect(cm.requiredLevels(c)).toEqual({ 'room01|dStatus06': 3, 'room01|dMode07': 3, 'room01|dAutoMng17': 3, 'room02|dStatus03': 3 });
     expect(cm.requiredLevels(undefined)).toEqual({});
   });
+});
+
+test('modbusMap.json: автоуправление K1 и K2 (16384, 16385) — запись с уровня 3', () => {
+  const map = require('../../modbusMap.json');
+  const tags = (Array.isArray(map) ? map : Object.values(map).find(Array.isArray))
+    .filter((t) => t.climate && t.climate.role === 'auto');
+  expect(tags.map((t) => [t.climate.unit, t.address, t.writable, t.level]))
+    .toEqual([['K1', 16384, true, 3], ['K2', 16385, true, 3]]);
 });

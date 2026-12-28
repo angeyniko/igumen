@@ -181,11 +181,12 @@
       "table": "holding",
       "address": 16384,
       "dataType": "int16",
-      "writable": false,
+      "writable": true,
       "climate": {
         "unit": "K1",
         "role": "auto"
       },
+      "level": 3,
       "comment": "net_K1_autoMng - K1: автоуправление ПЛК (true — значения задаёт ПЛК)"
     },
     {
@@ -395,11 +396,12 @@
       "table": "holding",
       "address": 16385,
       "dataType": "int16",
-      "writable": false,
+      "writable": true,
       "climate": {
         "unit": "K2",
         "role": "auto"
       },
+      "level": 3,
       "comment": "net_K2_autoMng - K2: автоуправление ПЛК (true — значения задаёт ПЛК)"
     },
     {

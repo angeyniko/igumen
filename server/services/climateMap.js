@@ -14,7 +14,7 @@
 
 // Роли тегов установки. Записывать из приложения можно только WRITE_ROLES.
 const ROLES = ['power', 'mode', 'fan', 'setpoint', 'temp', 'link', 'auto', 'errStatus', 'errCode'];
-const WRITE_ROLES = ['power', 'mode', 'fan', 'setpoint'];
+const WRITE_ROLES = ['auto', 'power', 'mode', 'fan', 'setpoint'];
 // Подписи ролей — для сообщений об ошибках записи
 const ROLE_TITLES = {
   power: 'Питание', mode: 'Режим', fan: 'Скорость вентилятора', setpoint: 'Уставка',

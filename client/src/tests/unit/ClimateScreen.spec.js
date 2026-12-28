@@ -125,7 +125,8 @@ describe('ClimateScreen: ограничения', () => {
     expect($('climate-mode-1').element.disabled).toBe(true);
     expect($('climate-fan-1').element.disabled).toBe(true);
     expect($('climate-sp-plus').element.disabled).toBe(false);
-    expect($('climate-level-hint').text()).toBe('Питание, режим, скорость вентилятора: изменение доступно пользователям с уровнем 3 и выше.');
+    expect($('climate-auto-switch').element.disabled).toBe(true);
+    expect($('climate-level-hint').text()).toBe('Автоуправление, питание, режим, скорость вентилятора: изменение доступно пользователям с уровнем 3 и выше.');
     await $('climate-mode-1').trigger('click');
     await flushPromises();
     expect(posts()).toEqual([]);
@@ -186,7 +187,39 @@ describe('ClimateScreen: открыта с плашки параметра', () 
 
   test('с плашки температуры (не управляемый параметр) — вся панель', async () => {
     const { wrapper, $ } = await setup({ open: { id: 'K1', role: 'temp' } });
-    expect(sections(wrapper)).toEqual(['climate-section-power', 'climate-section-setpoint', 'climate-section-mode', 'climate-section-fan']);
+    expect(sections(wrapper)).toEqual(['climate-section-auto', 'climate-section-power', 'climate-section-setpoint', 'climate-section-mode', 'climate-section-fan']);
     expect($('climate-temp').exists()).toBe(true);
+  });
+});
+
+describe('ClimateScreen: переключатель автоуправления ПЛК', () => {
+  test('автоуправление включено: переключатель доступен, остальное заблокировано; выключение — команда false', async () => {
+    const { $, posts } = await setup({ values: { dAutoMng17: 1 } });
+    expect($('climate-auto-switch').element.checked).toBe(true);
+    expect($('climate-auto-switch').element.disabled).toBe(false);
+    expect($('climate-power').element.disabled).toBe(true);
+    await $('climate-auto-switch').setValue(false);
+    await flushPromises();
+    expect(posts()).toEqual([expect.objectContaining({
+      request: 'system', payload: { room: 'room01', item_name: 'dAutoMng17', item_value: false },
+    })]);
+  });
+
+  test('выключено: включение — команда true', async () => {
+    const { $, posts } = await setup({ values: { dAutoMng17: 0 } });
+    expect($('climate-auto-switch').element.checked).toBe(false);
+    await $('climate-auto-switch').setValue(true);
+    await flushPromises();
+    expect(posts()[0].payload).toEqual({ room: 'room01', item_name: 'dAutoMng17', item_value: true });
+  });
+
+  test('нет связи — переключатель недоступен', async () => {
+    const { $ } = await setup({ values: { dConnect09: 0, dAutoMng17: 1 } });
+    expect($('climate-auto-switch').element.disabled).toBe(true);
+  });
+
+  test('с плашки «Автоуправление» — только переключатель', async () => {
+    const { wrapper } = await setup({ open: { id: 'K1', role: 'auto' } });
+    expect(wrapper.findAll('[data-test^="climate-section-"]').map((w) => w.attributes('data-test'))).toEqual(['climate-section-auto']);
   });
 });

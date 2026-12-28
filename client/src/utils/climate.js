@@ -11,7 +11,7 @@
 export const CLIMATE_KEY = 'climate';
 
 // Роли точек на панели (порядок блоков) и их подписи
-export const CONTROL_ROLES = ['power', 'setpoint', 'mode', 'fan'];
+export const CONTROL_ROLES = ['auto', 'power', 'setpoint', 'mode', 'fan'];
 export const ROLE_TITLES = {
   power: 'Питание',
   setpoint: 'Уставка',

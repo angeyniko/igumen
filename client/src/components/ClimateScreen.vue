@@ -1,7 +1,9 @@
 <!-- components/ClimateScreen.vue -->
 <!-- Панель кондиционера: питание, уставка, режим и скорость вентилятора (server/docs/climate.md).
      Открывается нажатием на любую плашку кондиционера (MainBody → climate/open); рендерится в <body>.
-     С плашки управляемого параметра (питание, уставка, режим, скорость) панель показывает только его
+     Переключатель автоуправления ПЛК (auto, уровень 3): включено — ПЛК задаёт значения, остальное управление
+     заблокировано; выключено — управляет приложение.
+     С плашки управляемого параметра (автоуправление, питание, уставка, режим, скорость) панель показывает только его
      и причины блокировки; с остальных плашек (температура, связь, ошибка) — всю панель.
      Описание установки — config.climate (собирает сервер по карте Modbus), значения — из конфигурации:
      то, что вернул ПЛК, поэтому изменения с пульта и из меню ПЛК видны сразу.
@@ -42,6 +44,22 @@
             Автоуправление ПЛК: значения задаёт контроллер, изменения из приложения не применяются
           </p>
           <p v-if="errorText" class="notification-error" data-test="climate-error">{{ errorText }}</p>
+        </section>
+
+        <!-- Автоуправление ПЛК: выключили — значения задаёт приложение (блокирует его только связь и уровень) -->
+        <section v-if="points.auto?.writable && shows('auto')" class="notification-section" data-test="climate-section-auto">
+          <h3>{{ titles.auto }}</h3>
+          <label class="notification-switch" :class="{ 'is-disabled': !can('auto') }">
+            <input
+              type="checkbox"
+              :checked="autoShown"
+              :disabled="!can('auto')"
+              data-test="climate-auto-switch"
+              @change="send('auto', $event.target.checked)"
+            />
+            <span class="notification-switch-track" aria-hidden="true"></span>
+            <span>{{ autoShown ? 'Включено — значения задаёт ПЛК' : 'Выключено — управление из приложения' }}<span v-if="isPending('auto')" class="climate-pending"> …</span></span>
+          </label>
         </section>
 
         <!-- Питание -->
@@ -171,6 +189,10 @@ export default {
     autoOn() {
       return isOn(this.value('auto'));
     },
+    // Положение переключателя: отправленное (пока ПЛК не вернул) или фактическое
+    autoShown() {
+      return isOn(this.shown('auto'));
+    },
     // Управление заблокировано целиком (связь, автоуправление)
     locked() {
       return !this.linkOk || this.autoOn;
@@ -242,7 +264,9 @@ export default {
       return sameValue(role, this.shown(role), optionValue);
     },
     can(role) {
-      return !this.locked && canWrite(this.points[role], this.level);
+      // Автоуправление блокирует всё, кроме своего переключателя
+      const blocked = role === 'auto' ? !this.linkOk : this.locked;
+      return !blocked && canWrite(this.points[role], this.level);
     },
     send(role, value) {
       if (!this.can(role)) return;
