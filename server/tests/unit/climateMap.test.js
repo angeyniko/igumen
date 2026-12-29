@@ -100,10 +100,10 @@ describe('buildClimate / requiredLevels', () => {
   });
 });
 
-test('modbusMap.json: автоуправление K1 и K2 (16384, 16385) — запись с уровня 3', () => {
+test('modbusMap.json: автоуправление K1 и K2 — один регистр net_autoMng (16384), запись с уровня 3', () => {
   const map = require('../../modbusMap.json');
   const tags = (Array.isArray(map) ? map : Object.values(map).find(Array.isArray))
     .filter((t) => t.climate && t.climate.role === 'auto');
   expect(tags.map((t) => [t.climate.unit, t.address, t.writable, t.level]))
-    .toEqual([['K1', 16384, true, 3], ['K2', 16385, true, 3]]);
+    .toEqual([['K1', 16384, true, 3], ['K2', 16384, true, 3]]);
 });
