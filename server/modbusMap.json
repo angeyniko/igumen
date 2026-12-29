@@ -176,7 +176,7 @@
       "request": "system",
       "item_name": "dAutoMng17",
       "item_type": "bool",
-      "title": "K1_autoMng",
+      "title": "autoMng",
       "group": "K1",
       "table": "holding",
       "address": 16384,
@@ -187,7 +187,7 @@
         "role": "auto"
       },
       "level": 3,
-      "comment": "net_K1_autoMng - K1: автоуправление ПЛК (true — значения задаёт ПЛК)"
+      "comment": "net_autoMng - автоуправление ПЛК, общее для K1 и K2 (true — значения задаёт ПЛК, false — ручное управление)"
     },
     {
       "room": "room01",
@@ -222,6 +222,32 @@
         "role": "errCode"
       },
       "comment": "net_K1_errCode - K1: код ошибки"
+    },
+    {
+      "room": "room01",
+      "request": "system",
+      "item_name": "dErrStat21",
+      "item_type": "num",
+      "title": "K1_syncErr",
+      "group": "K1",
+      "table": "holding",
+      "address": 16387,
+      "dataType": "int16",
+      "writable": false,
+      "comment": "net_K1_syncErr - K1 не принял команду ПЛК: бит 0 питание, бит 1 режим, бит 2 скорость, бит 3 уставка"
+    },
+    {
+      "room": "room01",
+      "request": "system",
+      "item_name": "dStatus23",
+      "item_type": "num",
+      "title": "K1_source",
+      "group": "K1",
+      "table": "holding",
+      "address": 16389,
+      "dataType": "int16",
+      "writable": false,
+      "comment": "net_K1_source - K1: кто последним менял режим (1 пульт, 2 меню ПЛК, 3 приложение, 4 автоматика)"
     },
     {
       "room": "room02",
@@ -391,10 +417,10 @@
       "request": "system",
       "item_name": "dAutoMng18",
       "item_type": "bool",
-      "title": "K2_autoMng",
+      "title": "autoMng",
       "group": "K2",
       "table": "holding",
-      "address": 16385,
+      "address": 16384,
       "dataType": "int16",
       "writable": true,
       "climate": {
@@ -402,7 +428,7 @@
         "role": "auto"
       },
       "level": 3,
-      "comment": "net_K2_autoMng - K2: автоуправление ПЛК (true — значения задаёт ПЛК)"
+      "comment": "net_autoMng - автоуправление ПЛК, общее для K1 и K2 (true — значения задаёт ПЛК, false — ручное управление); тот же регистр, что dAutoMng17 — для панели K2"
     },
     {
       "room": "room02",
@@ -437,6 +463,32 @@
         "role": "errCode"
       },
       "comment": "net_K2_errCode - K2: код ошибки"
+    },
+    {
+      "room": "room02",
+      "request": "system",
+      "item_name": "dErrStat22",
+      "item_type": "num",
+      "title": "K2_syncErr",
+      "group": "K2",
+      "table": "holding",
+      "address": 16388,
+      "dataType": "int16",
+      "writable": false,
+      "comment": "net_K2_syncErr - K2 не принял команду ПЛК: бит 0 питание, бит 1 режим, бит 2 скорость, бит 3 уставка"
+    },
+    {
+      "room": "room02",
+      "request": "system",
+      "item_name": "dStatus24",
+      "item_type": "num",
+      "title": "K2_source",
+      "group": "K2",
+      "table": "holding",
+      "address": 16390,
+      "dataType": "int16",
+      "writable": false,
+      "comment": "net_K2_source - K2: кто последним менял режим (1 пульт, 2 меню ПЛК, 3 приложение, 4 автоматика)"
     },
     {
       "room": "room02",
@@ -523,14 +575,14 @@
       "room": "common",
       "request": "system",
       "item_name": "dStatus01",
-      "item_type": "num",
-      "title": "Общие настройки",
+      "item_type": "bool",
+      "title": "Работа системы",
       "group": "Общие настройки",
       "table": "holding",
       "address": 16420,
       "dataType": "int16",
-      "writable": false,
-      "comment": "net_System - состояние системы"
+      "writable": true,
+      "comment": "net_System - работа ПЛК: разрешение управления системой (SYS_CTRL)"
     },
     {
       "room": "common",
@@ -555,8 +607,8 @@
       "table": "holding",
       "address": 16441,
       "dataType": "int16",
-      "writable": true,
-      "comment": "net_PidStart - запуск ПИД"
+      "writable": false,
+      "comment": "net_PidStart - разрешение ПИД (рассчитывает ПЛК, SYS_CTRL.xPidEnable)"
     },
     {
       "room": "common",
@@ -568,8 +620,34 @@
       "table": "holding",
       "address": 16442,
       "dataType": "int16",
+      "writable": false,
+      "comment": "net_Season - текущий сезон (рассчитывает ПЛК, SYS_CTRL.uSeason): 1 зима, 0 лето"
+    },
+    {
+      "room": "common",
+      "request": "system",
+      "item_name": "dStatus19",
+      "item_type": "bool",
+      "title": "alarmIgnore",
+      "group": "Общие настройки",
+      "table": "holding",
+      "address": 16385,
+      "dataType": "int16",
       "writable": true,
-      "comment": "net_Season - текущий сезон"
+      "comment": "net_alarmIgnore - игнорировать аварию: авария не останавливает систему"
+    },
+    {
+      "room": "common",
+      "request": "system",
+      "item_name": "dStatus20",
+      "item_type": "num",
+      "title": "sysState",
+      "group": "Общие настройки",
+      "table": "holding",
+      "address": 16386,
+      "dataType": "int16",
+      "writable": false,
+      "comment": "net_sysState - состояние системы: 0 стоп, 1 работа, 2 предупреждение, 3 авария, 4 работа при аварии"
     }
   ]
 }
