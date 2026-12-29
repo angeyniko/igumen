@@ -223,3 +223,14 @@ describe('ClimateScreen: переключатель автоуправления
     expect(wrapper.findAll('[data-test^="climate-section-"]').map((w) => w.attributes('data-test'))).toEqual(['climate-section-auto']);
   });
 });
+
+describe('ClimateScreen: блок состояния', () => {
+  test('с плашки параметра без сообщений — блока нет; с автоуправлением — есть; вся панель — есть', async () => {
+    let r = await setup({ open: { id: 'K1', role: 'power' } });
+    expect(r.$('climate-state').exists()).toBe(false);
+    r = await setup({ open: { id: 'K1', role: 'power' }, values: { dAutoMng17: 1 } });
+    expect(r.$('climate-state').exists()).toBe(true);
+    r = await setup();
+    expect(r.$('climate-state').exists()).toBe(true);
+  });
+});

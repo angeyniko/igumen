@@ -33,8 +33,8 @@
       </div>
 
       <div class="notification-body">
-        <!-- Состояние -->
-        <section class="notification-section">
+        <!-- Состояние: с плашки параметра — только если есть что сказать (связь, автоуправление, ошибка) -->
+        <section v-if="showState" class="notification-section" data-test="climate-state">
           <div v-if="!focus" class="climate-now">
             <span class="climate-now-value" data-test="climate-temp">{{ tempText }}</span>
             <span class="notification-hint">в помещении</span>
@@ -177,6 +177,9 @@ export default {
     focus() {
       const r = this.focusRole;
       return CONTROL_ROLES.includes(r) && this.points[r] ? r : null;
+    },
+    showState() {
+      return !this.focus || !this.linkOk || this.autoOn || Boolean(this.errorText);
     },
     optionRoles() {
       return ['mode', 'fan'].filter((r) => this.points[r]?.options?.length && this.shows(r));
