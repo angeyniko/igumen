@@ -582,6 +582,7 @@
       "address": 16420,
       "dataType": "int16",
       "writable": true,
+      "level": 2,
       "comment": "net_System - работа ПЛК: разрешение управления системой (SYS_CTRL)"
     },
     {
@@ -621,6 +622,7 @@
       "address": 16385,
       "dataType": "int16",
       "writable": true,
+      "level": 2,
       "comment": "net_alarmIgnore - игнорировать аварию: авария не останавливает систему"
     },
     {

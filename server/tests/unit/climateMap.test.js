@@ -107,3 +107,10 @@ test('modbusMap.json: автоуправление K1 и K2 — один рег�
   expect(tags.map((t) => [t.climate.unit, t.address, t.writable, t.level]))
     .toEqual([['K1', 16384, true, 3], ['K2', 16384, true, 3]]);
 });
+
+test('modbusMap.json: работа системы (16420) и игнорирование аварии (16385) — запись с уровня 2', () => {
+  const map = require('../../modbusMap.json');
+  const tags = (Array.isArray(map) ? map : Object.values(map).find(Array.isArray))
+    .filter((t) => [16420, 16385].includes(t.address));
+  expect(tags.map((t) => [t.address, t.writable, t.level]).sort()).toEqual([[16385, true, 2], [16420, true, 2]]);
+});
