@@ -55,6 +55,20 @@ describe('MainBody: плашки кондиционера', () => {
     expect(items.dMode07).toMatchObject({ value: 4, valueText: null, climateId: null, climateRole: null, options: null });
   });
 
+  test('датчик кондиционера с уставкой комнаты (dTemp01 → sTemp01) открывает экран уставки, не панель', () => {
+    const cfg = climateConfig();
+    cfg.room01.setpoints = { sTemp01: { value: 22, type: 'num' } };
+    const ctx = ctxFor(cfg);
+    const item = MainBody.methods._collectItems.call(ctx, 'room01', cfg.room01, 'sensors', true, Date.now())
+      .find((i) => i.paramKey === 'dTemp01');
+    expect(item).toMatchObject({ climateId: 'K1', setpointKey: 'sTemp01' });
+    ctx.doubleClickTimer = null;
+    ctx.DclickSelectItem = jest.fn();
+    MainBody.methods.selectItem.call(ctx, item);
+    expect(ctx.$store.dispatch).not.toHaveBeenCalledWith('climate/open', expect.anything());
+    clearTimeout(ctx.doubleClickTimer);
+  });
+
   test('нажатие на плашку кондиционера сразу открывает его панель', () => {
     const ctx = ctxFor(climateConfig());
     MainBody.methods.selectItem.call(ctx, { climateId: 'K1', climateRole: 'mode', paramKey: 'dMode07' });

@@ -1082,6 +1082,9 @@ nav a.router-link-exact-active {
 .climate-screen .notification-chip:disabled,
 .climate-screen .notification-step:disabled { opacity: 0.4; cursor: not-allowed; }
 .climate-screen .notification-switch.is-disabled { opacity: 0.5; cursor: not-allowed; }
+/* Полосы прокрутки на панели нет (прокрутка жестом и колесом остаётся) */
+.climate-screen .notification-body { scrollbar-width: none; }
+.climate-screen .notification-body::-webkit-scrollbar { display: none; width: 0; }
 
 /* ===== 6.2 ОКНО УВЕДОМЛЕНИЯ (NotificationPopup.vue) ===== */
 /* Над экранами уставки и уведомления (z-index 10000) */

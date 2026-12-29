@@ -391,8 +391,10 @@ export default {
     },
 
     selectItem(item) {
-      // Плашка кондиционера: сразу его панель — только параметр этой плашки (режим, скорость, питание)
-      if (item.climateId) {
+      // Плашка кондиционера: сразу его панель — только параметр этой плашки (режим, скорость, питание).
+      // Датчик с уставкой комнаты (dTemp01 гостиной — это и температура K1, и пара к sTemp01) —
+      // обычный экран уставки, а не панель кондиционера
+      if (item.climateId && !item.setpointKey) {
         this.clearSelection();
         this.$store.dispatch('climate/open', { id: item.climateId, role: item.climateRole });
         return;

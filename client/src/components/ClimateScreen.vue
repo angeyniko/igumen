@@ -134,6 +134,7 @@
 
 <script>
 import { mapGetters } from 'vuex';
+import logger from '@/store/modules/logger';
 import {
   ROLE_TITLES, CONTROL_ROLES, findUnit, pointValue, isOn, sameValue, canWrite,
 } from '@/utils/climate';
@@ -232,7 +233,9 @@ export default {
     // Открыли другую установку или закрыли панель — набранная уставка не отправляется
     openId(id) {
       this.dropDraft();
-      if (id) this.$nextTick(() => this.$refs.panel?.focus());
+      if (!id) return;
+      this.$nextTick(() => this.$refs.panel?.focus());
+      this.logSnapshot();
     },
     // Установка пропала из конфигурации (другой объект, перезагрузка карты) — закрыть
     unit(u) {
@@ -245,6 +248,23 @@ export default {
   },
 
   methods: {
+    // Диагностика: при открытии панели — все точки установки, их значения, права и причины блокировки
+    logSnapshot() {
+      if (!this.unit || !logger.isInfoEnabled()) return;
+      const rows = Object.entries(this.points).map(([role, p]) => ({
+        role,
+        point: `${p.room}/${p.section}/${p.item}`,
+        value: this.value(role),
+        writable: Boolean(p.writable),
+        level: p.level ?? null,
+        canEdit: CONTROL_ROLES.includes(role) ? this.can(role) : null,
+      }));
+      logger.info(
+        `[climate] панель ${this.unit.id} (${this.roomTitle}): уровень пользователя ${this.level}, ` +
+        `связь ${this.linkOk ? 'есть' : 'НЕТ'}, автоуправление ПЛК ${this.autoOn ? 'ВКЛ (управление заблокировано)' : 'выкл'}`,
+        rows,
+      );
+    },
     shows(role) {
       return !this.focus || this.focus === role;
     },

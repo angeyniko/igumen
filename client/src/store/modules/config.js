@@ -511,6 +511,10 @@ export default {
           title: payload.title,
           group: payload.group,
         });
+        // Диагностика: значения кондиционеров и раздела system — в консоль (store/modules/climate.js)
+        dispatch('climate/trace', {
+          dID, section: type, room: payload.room, item: payload.item_name, value: payload.item_value ?? payload.value,
+        }, { root: true });
         // Значение кондиционера, которое ждёт подтверждения ПЛК (store/modules/climate.js)
         dispatch('climate/confirm', null, { root: true });
         return;

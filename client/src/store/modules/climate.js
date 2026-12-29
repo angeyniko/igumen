@@ -5,13 +5,17 @@
 //               только этот параметр; null — вся панель (открыли с плашки температуры, связи, ошибки)
 //   pending — { 'room|item': { role, point, value } }: команда отправлена, ПЛК её ещё не вернул
 //
+// Диагностика (уровень логов info и ниже): в консоль браузера пишутся пришедшие значения точек
+// кондиционеров и раздела system (trace), отправленные команды, подтверждения и ошибки записи,
+// а панель при открытии печатает снимок точек и причины блокировки (ClimateScreen.logSnapshot).
+//
 // Команда — post/<section> { room, item_name, item_value } (как пишет сценарий): сервер пишет в ПЛК
 // и после записи рассылает значение всем окнам; затем значение приходит с каждым опросом ПЛК.
 // Значение на экране — из конфигурации; ожидание снимается, когда значение совпало с отправленным,
 // при ошибке записи (modbusWriteError) или через CONFIRM_TIMEOUT_MS. Если ПЛК так и не вернул
 // отправленное (кондиционер не принял команду, работает автоуправление) — сообщение пользователю.
 import logger from './logger';
-import { pointKey, pointValue, sameValue, ROLE_TITLES } from '@/utils/climate';
+import { pointKey, pointValue, sameValue, climatePoints, ROLE_TITLES } from '@/utils/climate';
 
 export const CONFIRM_TIMEOUT_MS = 15000;
 const timers = new Map();
@@ -83,13 +87,15 @@ export default {
         }
       }, CONFIRM_TIMEOUT_MS));
 
+      const message = {
+        type: 'post',
+        request: point.section,
+        name: dID,
+        payload: { room: point.room, item_name: point.item, item_value: value },
+      };
+      logger.info(`[climate] → отправка ${key} (${role}) = ${value}`, message);
       try {
-        await dispatch('websocket/send', {
-          type: 'post',
-          request: point.section,
-          name: dID,
-          payload: { room: point.room, item_name: point.item, item_value: value },
-        }, { root: true });
+        await dispatch('websocket/send', message, { root: true });
         logger.info(`[climate] - ${key} (${role}) ← ${value}`);
       } catch (error) {
         clearTimer(key);
@@ -104,8 +110,18 @@ export default {
     handleWriteError({ commit }, payload = {}) {
       if (!payload.room || !payload.item_name) return;
       const key = `${payload.room}|${payload.item_name}`;
+      logger.warn(`[climate] ✖ сервер отклонил запись ${key}: ${payload.code || ''} ${payload.message || ''}`);
       clearTimer(key);
       commit('CLEAR_PENDING', key);
+    },
+
+    // Диагностика: пришло значение точки кондиционера или раздела system — строка в консоль
+    trace({ rootGetters }, { dID, section, room, item, value }) {
+      if (!logger.isInfoEnabled()) return;
+      const known = climatePoints(rootGetters['config/getConfig'](dID))[`${room}|${item}`];
+      if (!known && section !== 'system') return;
+      const role = known ? ` ${known.role}` : '';
+      logger.info(`[climate] ← ${room}/${section}/${item}${role} = ${value}`);
     },
 
     // Пришло значение точки (config/handleValueUpdate): совпало с отправленным — команда подтверждена
@@ -114,6 +130,7 @@ export default {
       const config = rootGetters['config/getConfig'](rootGetters.dID);
       for (const [key, p] of Object.entries(state.pending)) {
         if (sameValue(p.role, pointValue(config, p.point), p.value)) {
+          logger.info(`[climate] ✓ ПЛК подтвердил ${key} (${p.role}) = ${p.value}`);
           clearTimer(key);
           commit('CLEAR_PENDING', key);
         }

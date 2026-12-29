@@ -4,11 +4,12 @@
 
 jest.mock('@/store/modules/logger', () => ({
   info: jest.fn(), dev: jest.fn(), warn: jest.fn(), error: jest.fn(),
-  isInfoEnabled: () => false, isDevEnabled: () => false, isErrorEnabled: () => false,
+  isInfoEnabled: () => true, isDevEnabled: () => false, isErrorEnabled: () => false,
 }));
 
 import { createStore } from 'vuex';
 import climate, { CONFIRM_TIMEOUT_MS } from '@/store/modules/climate';
+import logger from '@/store/modules/logger';
 import {
   climateUnits, findUnit, climateIndex, climatePoints, pointValue, isOn, optionLabel, sameValue, canWrite,
 } from '@/utils/climate';
@@ -158,5 +159,27 @@ describe('store/modules/climate', () => {
     expect(store.getters['climate/pendingOf'](POINTS.mode)).toBeNull();
     jest.advanceTimersByTime(CONFIRM_TIMEOUT_MS);
     expect(popup).not.toHaveBeenCalled();
+  });
+});
+
+describe('store/climate: диагностика в консоль', () => {
+  const store = () => createStore({
+    modules: {
+      climate,
+      config: { namespaced: true, getters: { getConfig: () => () => climateConfig() } },
+    },
+  });
+
+  beforeEach(() => logger.info.mockClear());
+
+  test('trace: точка кондиционера — с ролью; раздел system — без роли; прочие датчики — нет', async () => {
+    const s = store();
+    await s.dispatch('climate/trace', { dID: 'igumen', section: 'system', room: 'room01', item: 'dMode07', value: 1 });
+    await s.dispatch('climate/trace', { dID: 'igumen', section: 'system', room: 'common', item: 'dStatus20', value: 3 });
+    await s.dispatch('climate/trace', { dID: 'igumen', section: 'sensors', room: 'room02', item: 'dTemp02', value: 20 });
+    expect(logger.info.mock.calls.map((c) => c[0])).toEqual([
+      '[climate] ← room01/system/dMode07 mode = 1',
+      '[climate] ← common/system/dStatus20 = 3',
+    ]);
   });
 });
