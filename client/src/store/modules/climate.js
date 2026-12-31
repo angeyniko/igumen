@@ -66,8 +66,9 @@ export default {
       commit('CLOSE');
     },
 
-    // role — роль точки (power, mode, fan, setpoint); point — из config.climate
-    async send({ commit, dispatch, rootGetters }, { role, point, value }) {
+    // role — роль точки (power, mode, fan, setpoint; 'control' — параметр общих настроек, store/modules/controls.js);
+    // point — из config.climate; title и source — для сообщения, если ПЛК не вернул значение
+    async send({ commit, dispatch, rootGetters }, { role, point, value, title = null, source = 'кондиционер' }) {
       const dID = rootGetters.dID;
       if (!dID || !point) return;
       const key = pointKey(point);
@@ -80,7 +81,7 @@ export default {
         if (!sameValue(role, actual, value)) {
           logger.warn(`[climate] - ${key}: ПЛК не подтвердил ${value} (сейчас ${actual})`);
           dispatch('popup/show', {
-            message: `${ROLE_TITLES[role] || 'Значение'}: кондиционер не подтвердил изменение, показано фактическое значение`,
+            message: `${title || ROLE_TITLES[role] || 'Значение'}: ${source} не подтвердил изменение, показано фактическое значение`,
             type: 'warning',
             duration: 4000,
           }, { root: true });

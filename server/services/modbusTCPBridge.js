@@ -470,8 +470,9 @@ function init({ broadcast, targets, mapFile } = {}) {
   return tagIndex.size;
 }
 
-// Описание кондиционеров → <dID>.json (config.climate). Пишется при запуске, только если изменилось;
-// кондиционеров в карте нет — блок удаляется. Обычный тег записи не требует.
+// Описание кондиционеров и записываемых параметров → <dID>.json (config.climate, config.controls).
+// Пишется при запуске, только если изменилось; блока нет в карте — он удаляется из конфигурации.
+// Обычный тег записи не требует.
 function saveClimate(titles) {
   const tags = [...tagIndex.values()];
   const seen = new Set();
@@ -481,21 +482,33 @@ function saveClimate(titles) {
     if (seen.has(k)) logger.logErrorMessage(`[modbusBridge] - ❌ ${t.item_name}: у ${t.climate.unit} уже есть тег роли ${t.climate.role}, пропущен`);
     seen.add(k);
   }
-  const byDID = climateMap.buildClimate(tags, titles);
+  const blocks = {
+    climate: climateMap.buildClimate(tags, titles),
+    controls: climateMap.buildControls(tags),
+  };
   const dIDs = new Set(tags.map((t) => t.dID));
   for (const dID of dIDs) {
-    const units = byDID[dID];
     updateConfig(dID, 'config', (data) => {
-      if (!units) {
-        if (!Object.prototype.hasOwnProperty.call(data, 'climate')) return { skipWrite: true };
-        delete data.climate;
-        return undefined;
+      let changed = false;
+      for (const [name, byDID] of Object.entries(blocks)) {
+        const value = byDID[dID];
+        if (!value) {
+          if (Object.prototype.hasOwnProperty.call(data, name)) {
+            delete data[name];
+            changed = true;
+          }
+          continue;
+        }
+        if (JSON.stringify(data[name]) === JSON.stringify(value)) continue;
+        data[name] = value;
+        changed = true;
       }
-      if (JSON.stringify(data.climate) === JSON.stringify(units)) return { skipWrite: true };
-      data.climate = units;
-      return undefined;
+      return changed ? undefined : { skipWrite: true };
     })
-      .then(() => units && logger.logInfoMessage(`[modbusBridge] - ${dID}: кондиционеры ${Object.keys(units).join(', ')}`))
+      .then(() => {
+        const units = blocks.climate[dID];
+        if (units) logger.logInfoMessage(`[modbusBridge] - ${dID}: кондиционеры ${Object.keys(units).join(', ')}`);
+      })
       .catch((e) => logger.logErrorMessage(`[modbusBridge] - ❌ описание кондиционеров ${dID}: ${e.message}`));
   }
 }

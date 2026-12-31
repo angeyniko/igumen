@@ -9,6 +9,8 @@
      то, что вернул ПЛК, поэтому изменения с пульта и из меню ПЛК видны сразу.
      Команда уходит сразу (уставка — после паузы в нажатиях); пока ПЛК не вернул значение, оно
      показывается с пометкой «…» (store/modules/climate.js).
+     Вся панель (с плашки «Состояние K1») показывает и не принятые кондиционером команды (syncErr), и кто
+     последним изменил параметр (source).
      Управление недоступно: нет связи с кондиционером, включено автоуправление ПЛК (значения задаёт
      контроллер и затирает изменения), не хватает уровня (точка level; питание, режим, скорость — 3). -->
 <template>
@@ -44,6 +46,8 @@
             Автоуправление ПЛК: значения задаёт контроллер, изменения из приложения не применяются
           </p>
           <p v-if="errorText" class="notification-error" data-test="climate-error">{{ errorText }}</p>
+          <p v-if="syncErrText" class="climate-auto" data-test="climate-sync-err">{{ syncErrText }}</p>
+          <p v-if="!focus && sourceText" class="notification-hint" data-test="climate-source">{{ sourceText }}</p>
         </section>
 
         <!-- Автоуправление ПЛК: выключили — значения задаёт приложение (блокирует его только связь и уровень) -->
@@ -136,7 +140,7 @@
 import { mapGetters } from 'vuex';
 import logger from '@/store/modules/logger';
 import {
-  ROLE_TITLES, CONTROL_ROLES, findUnit, pointValue, isOn, sameValue, canWrite,
+  ROLE_TITLES, CONTROL_ROLES, SOURCE_LABELS, findUnit, pointValue, isOn, sameValue, canWrite, syncErrList,
 } from '@/utils/climate';
 
 // Пауза после последнего нажатия −/+ перед отправкой уставки: серия нажатий — одна команда
@@ -179,7 +183,17 @@ export default {
       return CONTROL_ROLES.includes(r) && this.points[r] ? r : null;
     },
     showState() {
-      return !this.focus || !this.linkOk || this.autoOn || Boolean(this.errorText);
+      return !this.focus || !this.linkOk || this.autoOn || Boolean(this.errorText) || Boolean(this.syncErrText);
+    },
+    // Маска не принятых команд (net_K1_syncErr, REJ_MASK в ПЛК): кондиционер не подтвердил значение
+    syncErrText() {
+      const list = syncErrList(this.value('syncErr'));
+      return list.length ? `Кондиционер не принял команду: ${list.join(', ')}` : '';
+    },
+    // Кто последним изменил параметр (net_K1_source): пульт, меню ПЛК, приложение, автоматика
+    sourceText() {
+      const label = SOURCE_LABELS[Number(this.value('source'))];
+      return label ? `Последнее изменение: ${label}` : '';
     },
     optionRoles() {
       return ['mode', 'fan'].filter((r) => this.points[r]?.options?.length && this.shows(r));

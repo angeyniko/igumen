@@ -73,6 +73,7 @@ export default {
     isSelected: { type: Boolean, default: false },
     notificationActive: { type: Boolean, default: false },      // статус уведомления ON
     notificationConfigured: { type: Boolean, default: false },  // уведомление настроено
+    alarm: { type: Boolean, default: false },                   // тревога (сводка кондиционера: нет связи, ошибка)
   },
 
   emits: ['icon-click', 'content-click'],
@@ -86,6 +87,7 @@ export default {
 
     // Тревога имеет приоритет над тоном: красная иконка при ON у пожара/протечки
     iconState() {
+      if (this.alarm) return 'alarm';
       return ALARM_KEYS.includes(normalizeSensorKey(this.paramKey)) && this.value === 'ON'
         ? 'alarm'
         : '';

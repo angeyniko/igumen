@@ -301,7 +301,10 @@ const handleGet = async (clientId, data) => {
         break;
       // Свои названия параметров (docs/param-titles.md)
       case 'paramTitles':
-        sendResponse('paramTitles', { items: await paramTitleService.get().list(dID) });
+        {
+          const titles = paramTitleService.get();
+          sendResponse('paramTitles', titles.payloadOf(await titles.list(dID)));
+        }
         break;
       default:
         break;

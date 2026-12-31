@@ -10,6 +10,7 @@
 
 import { MODE_IDS, modeById } from './modes';
 import { climatePoints } from './climate';
+import { valueOptions } from './paramTitles';
 
 export const ROOM_KEY_RE = /^room\d+$/;
 export const SECTIONS = ['sensors', 'system', 'setpoints'];
@@ -74,7 +75,8 @@ export function pointOptions(config, { titleOf = (k) => k, unitOf = () => '', le
           unit: unitOf(item) || '',
           type: v?.type === 'bool' || asBool(value) ? 'bool' : 'num',
           value: value ?? null,
-          options: sameSection ? c.point.options || null : null,
+          // Варианты: режим и скорость кондиционера, иначе подписи значений (server/paramLabels.json)
+          options: (sameSection ? c.point.options : null) || valueOptions(meta[`${section}|${item}`]?.values),
           climateWritable: Boolean(sameSection && c.point.writable),
           locked: Boolean(sameSection && level !== undefined && (c.point.level || 1) > level),
         });

@@ -6,7 +6,9 @@
 // как в <dID>.json. Название накладывается на room._meta["<section>|<item>"].title — его уже читает
 // приложение (плашки, сценарии, уведомления). Сам <dID>.json не меняется.
 //
-//   get/paramTitles  → response/paramTitles { items: { key: title } }                 (уровень 1)
+//   get/paramTitles  → response/paramTitles { items: { key: title }, labels }         (уровень 1)
+//                    labels — подписи по умолчанию из server/paramLabels.json (services/paramLabels.js):
+//                    { key: { title?, values? } }; своё название (items) важнее подписи
 //   post/paramTitles { room, section, item, title } — '' возвращает стандартное название (уровень 3)
 //                    → response/paramTitlesSuccess { key, title }; всем окнам объекта — response/paramTitles
 // Уведомление этого параметра (если есть) получает новое название — в окне уведомления видно новое.
@@ -47,6 +49,7 @@ function plain(data) {
 function createParamTitleService({
   wsManager, auth, now = Date.now,
   defaultTitle = (item) => item,
+  getLabels = () => ({}),
   getNotificationService = () => null,
 }) {
   async function list(dID) {
@@ -54,8 +57,13 @@ function createParamTitleService({
     return plain(file?.data);
   }
 
+  // Ответ на get/paramTitles и рассылка: свои названия + подписи по умолчанию
+  function payloadOf(items) {
+    return { items, labels: getLabels() };
+  }
+
   function broadcast(dID, items) {
-    const raw = JSON.stringify({ type: 'response', request: 'paramTitles', name: dID, payload: { items } });
+    const raw = JSON.stringify({ type: 'response', request: 'paramTitles', name: dID, payload: payloadOf(items) });
     let sent = 0;
     for (const { clientId, connection } of wsManager.getUserConnections('VUE_connections', dID)) {
       const session = auth.getSession(clientId);
@@ -102,11 +110,11 @@ function createParamTitleService({
     });
     const items = plain(data);
     logger.logInfoMessage(`[paramTitleService] - ${dID}/${key}: «${value.title || 'стандартное'}» (${actor?.username || '—'})`);
-    await renameNotification(dID, value, value.title || defaultTitle(value.item), actor);
+    await renameNotification(dID, value, value.title || defaultTitle(value.item, key), actor);
     return { key, title: value.title, delivered: broadcast(dID, items) };
   }
 
-  return { list, change, broadcast };
+  return { list, payloadOf, change, broadcast };
 }
 
 let instance = null;
@@ -115,7 +123,10 @@ function get() {
     instance = createParamTitleService({
       wsManager: require('../classes/wsManager.js'),
       auth: require('./auth.js'),
-      defaultTitle: (item) => require('./paramNames.js').paramTitle(item),
+      // Стандартное название: подпись из paramLabels.json, иначе по префиксу ключа
+      defaultTitle: (item, key) => require('./paramLabels.js').get()[key]?.title
+        || require('./paramNames.js').paramTitle(item),
+      getLabels: () => require('./paramLabels.js').get(),
       getNotificationService: () => require('./notificationService.js').get(),
     });
   }

@@ -13,12 +13,15 @@
 'use strict';
 
 // Роли тегов установки. Записывать из приложения можно только WRITE_ROLES.
-const ROLES = ['power', 'mode', 'fan', 'setpoint', 'temp', 'link', 'auto', 'errStatus', 'errCode'];
+// syncErr — маска команд, которые кондиционер не принял (бит 0 статус, 1 режим, 2 скорость, 3 уставка);
+// source — кто последним менял режим (1 пульт, 2 меню ПЛК, 3 приложение, 4 автоматика ПЛК)
+const ROLES = ['power', 'mode', 'fan', 'setpoint', 'temp', 'link', 'auto', 'errStatus', 'errCode', 'syncErr', 'source'];
 const WRITE_ROLES = ['auto', 'power', 'mode', 'fan', 'setpoint'];
 // Подписи ролей — для сообщений об ошибках записи
 const ROLE_TITLES = {
   power: 'Статус', mode: 'Режим', fan: 'Скорость вентилятора', setpoint: 'Уставка',
   temp: 'Температура', link: 'Связь', auto: 'Автоуправление', errStatus: 'Статус ошибки', errCode: 'Код ошибки',
+  syncErr: 'Не принятые команды', source: 'Последнее изменение',
 };
 const UNIT_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const EPS = 1e-6;
@@ -113,15 +116,34 @@ function buildClimate(tags, titles = {}) {
   return byDID;
 }
 
-// Уровень для записи в точку room|item по описанию установок config.climate (для сценариев)
-function requiredLevels(climate) {
+// Параметры, которые можно менять из приложения (кроме точек кондиционеров — они в описании установок):
+// { [dID]: { "<room>|<section>|<item>": { level } } }. Приложение открывает по ним редактирование плашки
+// (вкладка «Общие настройки»); проверку при записи всё равно делает мост (levelAllows, checkWriteValue).
+function buildControls(tags) {
+  const byDID = {};
+  for (const t of tags) {
+    if (!t.writable || t.climate) continue;
+    (byDID[t.dID] ||= {})[`${t.room}|${t.request}|${t.item_name}`] = { level: t.level || 1 };
+  }
+  return byDID;
+}
+
+// Уровень для записи в точку room|item по описанию установок config.climate и записываемых
+// параметров config.controls (для сценариев)
+function requiredLevels(climate, controls) {
   const out = {};
   for (const u of Object.values(climate || {})) {
     for (const p of Object.values(u?.points || {})) {
       if (p && p.writable && p.level > 1) out[`${p.room}|${p.item}`] = p.level;
     }
   }
+  for (const [key, c] of Object.entries(controls || {})) {
+    const [room, , item] = key.split('|');
+    if (room && item && c?.level > 1) out[`${room}|${item}`] = c.level;
+  }
   return out;
 }
 
-module.exports = { ROLES, WRITE_ROLES, ROLE_TITLES, validateTagFields, checkWriteValue, levelAllows, buildClimate, requiredLevels };
+module.exports = {
+  ROLES, WRITE_ROLES, ROLE_TITLES, validateTagFields, checkWriteValue, levelAllows, buildClimate, buildControls, requiredLevels,
+};

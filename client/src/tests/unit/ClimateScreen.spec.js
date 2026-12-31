@@ -234,3 +234,21 @@ describe('ClimateScreen: блок состояния', () => {
     expect(r.$('climate-state').exists()).toBe(true);
   });
 });
+
+describe('ClimateScreen: не принятые команды и источник изменения', () => {
+  test('вся панель: маска syncErr и «Последнее изменение»', async () => {
+    const { store, $ } = await setup({ open: null });
+    const cfg = store.getters['config/getConfig']();
+    cfg.climate.K1.points = {
+      ...cfg.climate.K1.points,
+      syncErr: { room: 'room01', section: 'system', item: 'dErrStat21' },
+      source: { room: 'room01', section: 'system', item: 'dStatus23' },
+    };
+    cfg.room01.system.dErrStat21 = { value: 6 };
+    cfg.room01.system.dStatus23 = { value: 1 };
+    await store.dispatch('climate/open', 'K1');
+    await flushPromises();
+    expect($('climate-sync-err').text()).toBe('Кондиционер не принял команду: режим, скорость');
+    expect($('climate-source').text()).toBe('Последнее изменение: пульт кондиционера');
+  });
+});

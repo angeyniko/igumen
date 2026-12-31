@@ -6,7 +6,12 @@
 //   common        — true: данные берутся не из комнат roomNN, а из корневого объекта `common`
 //   withSetpoint  — подбирать ли парную уставку (карточки можно открывать и править)
 //   climateRoles  — роли точек кондиционеров (utils/climate.js) из других секций комнаты, которые
-//                   показываются на вкладке после её секций (питание, режим, скорость лежат в system)
+//                   показываются на вкладке после её секций (статус, режим, скорость лежат в system)
+//   hideClimateRoles — роли точек кондиционеров, которых на вкладке нет ('*' — ни одной):
+//                   уставка кондиционера — только в его панели; на «Состоянии устройств» вместо точек —
+//                   плашка-сводка установки (climateSummary)
+//   climateSummary — плашка «Состояние K1» на каждый кондиционер комнаты: сводка, нажатие — вся панель
+//   editable      — плашки параметров из config.controls можно менять нажатием (ControlScreen)
 
 export const COMMON_KEY = 'common';
 export const TAB_STORAGE_KEY = 'mainViewTab';
@@ -17,6 +22,7 @@ export const MAIN_TABS = [
     label: 'Панель управления',
     sections: ['sensors'],
     climateRoles: ['power', 'mode', 'fan'],
+    hideClimateRoles: ['setpoint'],
     common: false,
     withSetpoint: true,
     emptyText: 'Нет данных для отображения',
@@ -25,6 +31,8 @@ export const MAIN_TABS = [
     key: 'devices',
     label: 'Состояние устройств',
     sections: ['system'],
+    hideClimateRoles: ['*'],
+    climateSummary: true,
     common: false,
     withSetpoint: false,
     emptyText: 'Нет данных о состоянии устройств',
@@ -34,6 +42,7 @@ export const MAIN_TABS = [
     label: 'Общие настройки',
     sections: ['system'],
     common: true,
+    editable: true,
     withSetpoint: false,
     emptyText: 'Нет данных общих настроек',
   },

@@ -100,6 +100,7 @@ export default {
   state: () => ({
     configs: {},        // конфигурация по dID (со своими названиями параметров — paramTitles)
     paramTitles: {},    // свои названия параметров по dID: { "<room>|<section>|<item>": title }
+    paramLabels: {},    // подписи по умолчанию по dID (server/paramLabels.json): { key: { title?, values? } }
     schedules: {},      // расписания по dID
     statistics: {},     // аналитика по dID
     allRooms: [],
@@ -116,12 +117,14 @@ export default {
 
   mutations: {
     SET_CONFIG(state, { name, config }) {
-      state.configs[name] = overlayTitles(config, state.paramTitles[name]);
+      state.configs[name] = overlayTitles(config, state.paramTitles[name], state.paramLabels[name]);
     },
-    // Свои названия параметров пришли или изменились — наложить на конфигурацию (utils/paramTitles.js)
-    SET_PARAM_TITLES(state, { dID, items }) {
+    // Свои названия и подписи параметров пришли или изменились — наложить на конфигурацию (utils/paramTitles.js).
+    // labels не пришли (старый сервер) — прежние подписи остаются
+    SET_PARAM_TITLES(state, { dID, items, labels }) {
       state.paramTitles[dID] = items || {};
-      if (state.configs[dID]) overlayTitles(state.configs[dID], state.paramTitles[dID]);
+      if (labels !== undefined) state.paramLabels[dID] = labels || {};
+      if (state.configs[dID]) overlayTitles(state.configs[dID], state.paramTitles[dID], state.paramLabels[dID]);
     },
     SET_SCHEDULE(state, { name, config }) { state.schedules[name] = config; },
     SET_STATISTIC(state, { name, config }) { state.statistics[name] = config; },
@@ -135,6 +138,7 @@ export default {
     RESET(state) {
       state.configs = {};
       state.paramTitles = {};
+      state.paramLabels = {};
       state.schedules = {};
       state.statistics = {};
       state.allRooms = [];
@@ -669,6 +673,9 @@ export default {
       return key.slice(1).replace(/\d+$/, '');
     },
     getConfig: (state) => (name) => state.configs[name] || {},
+    // Подпись параметра по умолчанию (server/paramLabels.json): { title?, values? } или null
+    labelOf: (state, _getters, _rootState, rootGetters) => (room, section, item) =>
+      state.paramLabels[rootGetters.dID]?.[`${room}|${section}|${item}`] || null,
     // Список элементов настроек: configName = 'schedules' | 'statistics'
     getConfigList: (state) => (configName, dID) => state[configName]?.[dID],
     isLoading: (state) => state.loading,

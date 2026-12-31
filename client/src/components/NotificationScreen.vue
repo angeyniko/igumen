@@ -166,14 +166,17 @@ export default {
     ...mapGetters('notifications', ['editor', 'itemOf']),
     ...mapGetters('paramTitles', ['titleOf']),
     ...mapGetters('sortParams', ['getSensorTitle']),
+    ...mapGetters('config', ['labelOf']),
     ...mapGetters(['level']),
 
     canRename() {
       return (this.level || 0) >= TITLE_EDIT_LEVEL;
     },
-    // Стандартное название параметра (по ключу: dTemp02 → «Температура»)
+    // Стандартное название параметра: подпись из server/paramLabels.json, иначе по ключу (dTemp02 → «Температура»)
     defaultTitle() {
-      return this.target ? this.getSensorTitle(this.target.item) : '';
+      if (!this.target) return '';
+      const { room, section, item } = this.target;
+      return this.labelOf(room, section, item)?.title || this.getSensorTitle(item);
     },
     // Название для уведомления: новое своё, иначе стандартное, иначе как на плашке
     effectiveTitle() {

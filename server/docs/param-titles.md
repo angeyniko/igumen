@@ -40,10 +40,34 @@
 Приложение запрашивает названия при входе и переподключении; конфигурация, пришедшая позже, получает их
 повторно (`config/SET_CONFIG`). Снятие названия возвращает прежнее значение `_meta` без перезапроса конфигурации.
 
-## 4. Код
+## 4. Подписи по умолчанию (`server/paramLabels.json`)
+
+Название и подписи значений для объекта по умолчанию задаются файлом на сервере — его правят под объект,
+а обновление из git его не затирает (файл в `.gitignore`). Нет файла — при запуске он создаётся из
+`server/paramLabels.example.json`. Путь можно задать переменной `PARAM_LABELS_FILE`. Сервер перечитывает файл,
+когда он изменился (по времени изменения) — перезапуск не нужен; новые подписи окна получат при следующем
+`get/paramTitles` (вход, переподключение) или переименовании.
+
+```json
+{
+  "_comment": "ключи, начинающиеся с _, пропускаются",
+  "common|system|dStatus02": { "title": "Сезон пользователя", "values": { "0": "Лето", "1": "Зима" } },
+  "room01|system|dStatus23": { "title": "Последнее изменение K1", "values": { "1": "Пульт", "3": "Приложение" } }
+}
+```
+
+- ключ — `room|section|item` (разделы `sensors`, `system`, `setpoints`); `title` — до 60 символов;
+  `values` — подписи кодов (до 40 символов), для вкл/выкл — `"0"` и `"1"`. Ошибочные записи пропускаются.
+- Порядок названий: своё название пользователя (`<dID>_titles.json`) → `title` из `paramLabels.json` →
+  стандартное по префиксу (`services/paramNames.js`).
+- `values` показываются на плашке вместо кода («Зима» вместо 1), в вариантах уведомлений и сценариев и в
+  окне изменения параметра «Общих настроек».
+- `response/paramTitles` несёт их в поле `labels`: `{ items: {…}, labels: { "<key>": { title, values } } }`.
+
+## 5. Код
 
 | Часть | Файлы |
 |---|---|
-| сервер | `services/paramTitleService.js` (файл, рассылка, переименование в уведомлении), `services/paramNames.js` (стандартные названия), `messageHandlers.js`, `authConfig.js`, `configStore.js` (тип `titles`) |
+| сервер | `services/paramTitleService.js` (файл, рассылка, переименование в уведомлении), `services/paramLabels.js` и `paramLabels.json` (подписи по умолчанию), `services/paramNames.js` (стандартные названия), `messageHandlers.js`, `authConfig.js`, `configStore.js` (тип `titles`) |
 | приложение | `utils/paramTitles.js` (`overlayTitles`), `store/modules/paramTitles.js`, `store/modules/config.js` (`SET_PARAM_TITLES`), `components/NotificationScreen.vue` (блок «Название параметра») |
-| тесты | `server/tests/unit/paramTitles.test.js`, `messageHandlers.test.js`; `client/src/tests/unit/paramTitles.spec.js`, `NotificationScreen.spec.js` |
+| тесты | `server/tests/unit/paramTitles.test.js`, `paramLabels.test.js`, `messageHandlers.test.js`; `client/src/tests/unit/paramTitles.spec.js`, `NotificationScreen.spec.js` |

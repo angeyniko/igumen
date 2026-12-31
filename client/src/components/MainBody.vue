@@ -30,6 +30,7 @@
             :isSelected="isSelected(item)"
             :notificationActive="isNotificationActive(notificationIdOf(item))"
             :notificationConfigured="!!notificationItemOf(notificationIdOf(item))"
+            :alarm="item.alarm"
             @content-click="selectItem(item)"
             @icon-click="openNotification(item)"
           />
@@ -47,7 +48,8 @@ import logger from '../store/modules/logger.js';
 import { parseMoscowDate } from '@/utils/timeUtils';
 import { COMMON_KEY, DEFAULT_TAB, TAB_KEYS, getTab } from '@/utils/mainTabs';
 import { notificationId } from '@/store/modules/notifications';
-import { climateIndex, optionLabel } from '@/utils/climate';
+import { climateIndex, climateUnits, optionLabel, unitSummary } from '@/utils/climate';
+import { titleKey, valueLabel, valueOptions } from '@/utils/paramTitles';
 
 // Настраивать уведомления может пользователь уровня 2 и выше (как и сервер: post/notification)
 const NOTIFICATION_EDIT_LEVEL = 2;
@@ -101,6 +103,12 @@ export default {
     // Точки кондиционеров (config.climate): 'room|section|item' → { unitId, role, point }
     climate() {
       return climateIndex(this.config);
+    },
+
+    // Параметры, которые можно менять из приложения (сервер собирает по карте Modbus): { key: { level } }
+    controls() {
+      const c = this.config?.controls;
+      return c && typeof c === 'object' ? c : {};
     },
 
     // Пока конфиг не пришёл — «Загрузка…», а не пустое состояние
@@ -206,6 +214,8 @@ export default {
         options: null,     // варианты значения [{ value, label }] (режим, скорость кондиционера)
         climateId: null,   // плашка кондиционера: нажатие открывает его панель (ClimateScreen)
         climateRole: null, // роль точки (mode, fan, power…): панель показывает только этот параметр
+        control: null,     // параметр из config.controls: нажатие открывает его редактирование (ControlScreen)
+        alarm: false,      // тревога на плашке (сводка кондиционера: нет связи, ошибка)
         ...overrides,
       };
     },
@@ -288,7 +298,7 @@ export default {
 
       const items = [];
       for (const sectionKey of tab.sections) {
-        items.push(...this._collectItems(COMMON_KEY, common, sectionKey, false, now));
+        items.push(...this._collectItems(COMMON_KEY, common, sectionKey, false, now, tab));
       }
       if (!items.length) return [];
 
@@ -309,8 +319,9 @@ export default {
         if (!room || typeof room !== 'object') continue;
 
         const items = [];
+        if (tab.climateSummary) items.push(...this._summaryItems(roomKey, room, now));
         for (const sectionKey of tab.sections) {
-          items.push(...this._collectItems(roomKey, room, sectionKey, tab.withSetpoint, now));
+          items.push(...this._collectItems(roomKey, room, sectionKey, tab.withSetpoint, now, tab));
         }
         items.push(...this._climateItems(roomKey, room, tab, now));
         if (!items.length) continue;
@@ -327,12 +338,57 @@ export default {
       return groups;
     },
 
-    _collectItems(roomKey, room, sectionKey, withSetpoint, now) {
+    _collectItems(roomKey, room, sectionKey, withSetpoint, now, tab = {}) {
       const sectionData = room[sectionKey];
       if (!sectionData || typeof sectionData !== 'object') return [];
 
-      return Object.entries(sectionData).map(([itemKey, itemData]) =>
-        this._roomItem(roomKey, room, sectionKey, itemKey, itemData, withSetpoint, now));
+      return Object.entries(sectionData)
+        .filter(([itemKey]) => !this._hiddenClimate(tab, roomKey, sectionKey, itemKey))
+        .map(([itemKey, itemData]) => {
+          const item = this._roomItem(roomKey, room, sectionKey, itemKey, itemData, withSetpoint, now);
+          // «Общие настройки»: параметр, который можно менять, — нажатие открывает его редактирование
+          if (tab.editable) item.control = this.controls[titleKey(roomKey, sectionKey, itemKey)] || null;
+          return item;
+        });
+    },
+
+    // Точка кондиционера, которой на вкладке нет (tab.hideClimateRoles; '*' — ни одной)
+    _hiddenClimate(tab, roomKey, sectionKey, itemKey) {
+      const hide = tab.hideClimateRoles;
+      if (!hide?.length) return false;
+      const c = this.climate[`${roomKey}|${sectionKey}|${itemKey}`];
+      return Boolean(c) && (hide.includes('*') || hide.includes(c.role));
+    },
+
+    // «Состояние устройств»: плашка-сводка на каждый кондиционер комнаты («Состояние K1»).
+    // Значение — unitSummary (нет связи, ошибка, не принял команду, включён/выключен); нажатие — вся панель.
+    // Уведомление с иконки плашки — по точке связи (потеря связи с кондиционером).
+    _summaryItems(roomKey, room, now) {
+      return climateUnits(this.config)
+        .filter((unit) => unit.room === roomKey)
+        .map((unit) => {
+          const anchor = unit.points.link || unit.points.power;
+          const summary = unitSummary(this.config, unit);
+          const itemData = anchor ? room[anchor.section]?.[anchor.item] : undefined;
+          return this._buildItem({
+            key: 'summary',
+            paramTitle: `Состояние ${unit.id}`,
+            paramType: itemData?.type,
+            paramKey: anchor?.item || `summary${unit.id}`,
+            section: anchor?.section || 'system',
+            value: itemData ? this.getSensorValue(itemData.type, itemData) : null,
+            valueText: summary.text,
+            timeDiff: this.getTimeDiff(itemData?.lastUpdate, now),
+            roomTitle: room.title,
+            roomGroup: room.group,
+            roomId: room.id,
+            roomKey,
+            setpointKey: `summary${unit.id}`, // отличает плашку от точки связи в itemId
+            climateId: unit.id,
+            climateRole: null,
+            alarm: summary.tone === 'alarm',
+          });
+        });
     },
 
     // Точки кондиционеров комнаты из других секций (tab.climateRoles): на «Панели управления» —
@@ -369,9 +425,11 @@ export default {
         section: sectionKey,
         value,
         // Режим и скорость кондиционера на плашке — подписью варианта («Охлаждение»), а не кодом;
-        // value остаётся числом (уведомления сравнивают код)
-        valueText: climate?.point.options && value !== null ? optionLabel(climate.point, value) : null,
-        options: climate?.point.options || null,
+        // остальные — подписью из server/paramLabels.json («Зима»). value остаётся числом (уведомления сравнивают код)
+        valueText: climate?.point.options && value !== null
+          ? optionLabel(climate.point, value)
+          : valueLabel(meta.values, value),
+        options: climate?.point.options || valueOptions(meta.values),
         setValue,
         setpointKey,
         unit: this.getUnit(itemKey),
@@ -391,6 +449,26 @@ export default {
     },
 
     selectItem(item) {
+      // Параметр общих настроек, который можно менять: его редактирование
+      if (item.control) {
+        this.clearSelection();
+        this.$store.dispatch('controls/open', {
+          room: item.roomKey,
+          section: item.section,
+          item: item.paramKey,
+          title: item.paramTitle,
+          level: item.control.level,
+          type: item.paramType,
+          options: item.options,
+        });
+        return;
+      }
+      // Сводка «Состояние K1» — вся панель кондиционера
+      if (item.key === 'summary' && item.climateId) {
+        this.clearSelection();
+        this.$store.dispatch('climate/open', { id: item.climateId, role: null });
+        return;
+      }
       // Плашка кондиционера: сразу его панель — только параметр этой плашки (режим, скорость, питание).
       // Датчик с уставкой комнаты (dTemp01 гостиной — это и температура K1, и пара к sTemp01) —
       // обычный экран уставки, а не панель кондиционера

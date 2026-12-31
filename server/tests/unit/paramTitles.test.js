@@ -52,7 +52,7 @@ describe('paramTitleService', () => {
     const file = JSON.parse(fs.readFileSync(path.join(DATA, 'igumen_titles.json'), 'utf8'));
     expect(file['room01|sensors|dTemp02']).toMatchObject({ title: 'Температура на улице', updatedBy: 'ivan' });
     expect(JSON.parse(socket.send.mock.calls[0][0])).toEqual({
-      type: 'response', request: 'paramTitles', name: 'igumen', payload: { items: { 'room01|sensors|dTemp02': 'Температура на улице' } },
+      type: 'response', request: 'paramTitles', name: 'igumen', payload: { items: { 'room01|sensors|dTemp02': 'Температура на улице' }, labels: {} },
     });
     expect(other.send).not.toHaveBeenCalled();
     fileCache.clear();

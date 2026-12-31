@@ -31,7 +31,7 @@ async function setup({ target = TARGET, existing = null, level = 2, titles = {} 
       websocket: { namespaced: true, actions: { send: (_, m) => send(m) } },
       popup: { namespaced: true, actions: { show: jest.fn() } },
       paramTitles,
-      config: { namespaced: true, mutations: { SET_PARAM_TITLES: jest.fn() } },
+      config: { namespaced: true, mutations: { SET_PARAM_TITLES: jest.fn() }, getters: { labelOf: () => () => null } },
       sortParams: { namespaced: true, getters: { getSensorTitle: () => (k) => (k.startsWith('dTemp') ? 'Температура' : k) } },
     },
     getters: { dID: () => 'igumen', level: () => level },

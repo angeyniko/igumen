@@ -14,7 +14,9 @@ import { getTab } from '@/utils/mainTabs';
 
 function ctxFor(config) {
   const ctx = {
+    config,
     climate: climateIndex(config),
+    controls: config.controls || {},
     getSensorTitle: (k) => k,
     getUnit: () => '',
     $store: { dispatch: jest.fn() },
@@ -22,7 +24,7 @@ function ctxFor(config) {
     clearSelection: jest.fn(),
   };
   for (const m of ['_buildItem', '_resolveSetpoint', 'getSensorValue', 'getTimeDiff', 'itemId',
-    '_roomItem', '_collectItems', '_climateItems']) {
+    '_roomItem', '_collectItems', '_climateItems', '_hiddenClimate', '_summaryItems']) {
     ctx[m] = MainBody.methods[m].bind(ctx);
   }
   return ctx;
@@ -81,19 +83,59 @@ describe('MainBody: плашки кондиционера', () => {
     const ctx = ctxFor(cfg);
     const groups = MainBody.methods._getRoomData.call(ctx, cfg, getTab('control'), Date.now());
     const keys = groups.find((g) => g.roomKey === 'room01').items.map((i) => i.paramKey);
-    const sensors = Object.keys(cfg.room01.sensors);
+    // уставка кондиционера — только в его панели («Состояние K1»), на «Панели управления» её нет
+    const sensors = Object.keys(cfg.room01.sensors).filter((k) => k !== 'dCurSetpoint02');
     expect(keys.slice(0, sensors.length)).toEqual(sensors);
     expect(keys.slice(sensors.length)).toEqual(['dStatus06', 'dMode07', 'dFanSp08']);
     const mode = groups[0].items.find((i) => i.paramKey === 'dMode07');
     expect(mode).toMatchObject({ section: 'system', valueText: 'Обогрев', climateId: 'K1', setpointKey: null });
   });
 
-  test('«Состояние устройств» не меняется: точки кондиционера по одному разу', () => {
+  test('«Состояние устройств»: вместо точек кондиционера — одна плашка «Состояние K1» со сводкой', () => {
     const cfg = climateConfig();
+    cfg.room01.system.dPump30 = { value: 1, type: 'bool' };
     const ctx = ctxFor(cfg);
     const groups = MainBody.methods._getRoomData.call(ctx, cfg, getTab('devices'), Date.now());
-    const keys = groups.find((g) => g.roomKey === 'room01').items.map((i) => i.paramKey);
-    expect(keys).toEqual(Object.keys(cfg.room01.system));
+    const items = groups.find((g) => g.roomKey === 'room01').items;
+    expect(items.map((i) => i.paramTitle || i.paramKey)).toEqual(['Состояние K1', 'dPump30']);
+    expect(items[0]).toMatchObject({
+      key: 'summary', valueText: 'Включён', climateId: 'K1', climateRole: null, paramKey: 'dConnect09', alarm: false,
+    });
+    // id плашки не совпадает с точкой связи
+    expect(ctx.itemId(items[0])).not.toBe(ctx.itemId({ ...items[0], key: 'system', setpointKey: null }));
+  });
+
+  test('сводка: нет связи — тревога; нажатие открывает всю панель', () => {
+    const cfg = climateConfig({ dConnect09: 0 });
+    const ctx = ctxFor(cfg);
+    const [item] = MainBody.methods._summaryItems.call(ctx, 'room01', cfg.room01, Date.now());
+    expect(item).toMatchObject({ valueText: 'Нет связи', alarm: true });
+    MainBody.methods.selectItem.call(ctx, item);
+    expect(ctx.$store.dispatch).toHaveBeenCalledWith('climate/open', { id: 'K1', role: null });
+  });
+
+  test('подписи значений из paramLabels (meta.values): текст плашки и варианты', () => {
+    const cfg = climateConfig();
+    cfg.room01.system.dStatus23 = { value: 3, type: 'num' };
+    cfg.room01._meta = { 'system|dStatus23': { values: { 0: '—', 1: 'Пульт', 3: 'Приложение' } } };
+    const items = collect(cfg, 'system');
+    expect(items.dStatus23).toMatchObject({ value: 3, valueText: 'Приложение' });
+    expect(items.dStatus23.options.map((o) => o.value)).toEqual([0, 1, 3]);
+  });
+
+  test('«Общие настройки»: параметр из config.controls открывает его редактирование', () => {
+    const cfg = climateConfig();
+    cfg.common = { title: 'Общие', system: { dStatus02: { value: 1, type: 'bool' }, dStatus16: { value: 1, type: 'bool' } } };
+    cfg.controls = { 'common|system|dStatus02': { level: 3 } };
+    const ctx = ctxFor(cfg);
+    const items = MainBody.methods._collectItems.call(ctx, 'common', cfg.common, 'system', false, Date.now(), getTab('general'));
+    const byKey = Object.fromEntries(items.map((i) => [i.paramKey, i]));
+    expect(byKey.dStatus02.control).toEqual({ level: 3 });
+    expect(byKey.dStatus16.control).toBeNull();
+    MainBody.methods.selectItem.call(ctx, byKey.dStatus02);
+    expect(ctx.$store.dispatch).toHaveBeenCalledWith('controls/open', expect.objectContaining({
+      room: 'common', section: 'system', item: 'dStatus02', level: 3,
+    }));
   });
 
   test('без config.climate на «Панели управления» — только датчики', () => {

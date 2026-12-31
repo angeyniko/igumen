@@ -102,6 +102,7 @@
 
   <!-- ── Панель кондиционера (плашка кондиционера; рендерится в <body>) ── -->
   <ClimateScreen />
+  <ControlScreen />
 </template>
 
 <script>
@@ -110,6 +111,7 @@ import { mapGetters, mapActions } from 'vuex';
 import SetpointScreen from '@/components/SetpointScreen.vue';
 import NotificationScreen from '@/components/NotificationScreen.vue';
 import ClimateScreen from '@/components/ClimateScreen.vue';
+import ControlScreen from '@/components/ControlScreen.vue';
 import { nowMoscow } from '@/utils/timeUtils';
 // Вкладки — единый источник с MainBody.vue
 import { TAB_KEYS, TAB_STORAGE_KEY, DEFAULT_TAB, getTab, readSavedTab } from '@/utils/mainTabs';
@@ -125,7 +127,7 @@ const FIELD_LABELS = {
 
 export default {
   name: 'MainView',
-  components: { SetpointScreen, NotificationScreen, ClimateScreen },
+  components: { SetpointScreen, NotificationScreen, ClimateScreen, ControlScreen },
 
   provide() {
     return {

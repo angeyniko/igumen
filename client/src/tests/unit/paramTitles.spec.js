@@ -68,3 +68,30 @@ describe('store paramTitles', () => {
     await expect(p2).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });
+
+describe('подписи по умолчанию (server/paramLabels.json)', () => {
+  const { overlayTitles, valueLabel, valueOptions } = require('@/utils/paramTitles');
+
+  test('labels задают название и подписи значений; своё название пользователя важнее', () => {
+    const config = { common: { system: { dStatus02: { value: 1 } } } };
+    overlayTitles(config, {}, { 'common|system|dStatus02': { title: 'Сезон пользователя', values: { 0: 'Лето', 1: 'Зима' } } });
+    expect(config.common._meta['system|dStatus02']).toMatchObject({ title: 'Сезон пользователя', values: { 0: 'Лето', 1: 'Зима' } });
+    overlayTitles(config, { 'common|system|dStatus02': 'Сезон' }, { 'common|system|dStatus02': { title: 'Сезон пользователя' } });
+    expect(config.common._meta['system|dStatus02']).toMatchObject({ title: 'Сезон', customTitle: true });
+  });
+
+  test('valueLabel: вкл/выкл — ключи 1/0; нет подписи — null', () => {
+    const values = { 0: 'Лето', 1: 'Зима' };
+    expect(valueLabel(values, 'ON')).toBe('Зима');
+    expect(valueLabel(values, false)).toBe('Лето');
+    expect(valueLabel(values, '1')).toBe('Зима');
+    expect(valueLabel(values, 5)).toBeNull();
+    expect(valueLabel(undefined, 1)).toBeNull();
+  });
+
+  test('valueOptions: по возрастанию кода; нет подписей — null', () => {
+    expect(valueOptions({ 3: 'Приложение', 1: 'Пульт' })).toEqual([{ value: 1, label: 'Пульт' }, { value: 3, label: 'Приложение' }]);
+    expect(valueOptions({})).toBeNull();
+    expect(valueOptions(null)).toBeNull();
+  });
+});

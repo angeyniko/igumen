@@ -2,6 +2,7 @@
 // Свои названия параметров объекта (server/docs/param-titles.md).
 //   items — { "<room>|<section>|<item>": title } (response 'paramTitles': на get/paramTitles и всем
 //           окнам объекта после каждой правки). Наложение на конфигурацию — config/SET_PARAM_TITLES.
+//   labels — подписи по умолчанию (server/paramLabels.json) из того же ответа: { key: { title?, values? } }.
 // save() возвращает промис: resolve — response/paramTitlesSuccess, reject — error/paramTitlesError или TIMEOUT.
 import logger from './logger';
 import { titleKey } from '@/utils/paramTitles';
@@ -42,8 +43,9 @@ export default {
       const request = response?.request;
       if (request === 'paramTitles') {
         const items = response.payload?.items || {};
+        const labels = response.payload?.labels;
         commit('SET', items);
-        commit('config/SET_PARAM_TITLES', { dID: response.name || rootGetters.dID, items }, { root: true });
+        commit('config/SET_PARAM_TITLES', { dID: response.name || rootGetters.dID, items, labels }, { root: true });
         return true;
       }
       if (request === 'paramTitlesSuccess') {

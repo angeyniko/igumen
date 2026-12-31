@@ -2,7 +2,8 @@
 // Кондиционеры объекта: описание из конфигурации (config.climate, его собирает сервер по карте Modbus,
 // server/docs/climate.md) и значения их точек.
 //
-//   config.climate = { K1: { title, room, points: { power, mode, fan, setpoint, temp, link, auto, errStatus, errCode } } }
+//   config.climate = { K1: { title, room, points: { power, mode, fan, setpoint, temp, link, auto, errStatus, errCode,
+//                                                    syncErr, source } } }
 //   точка: { room, section, item, writable, level?, options?: [{ value, label }], min?, max?, step? }
 //
 // Записывать можно только точки writable; уровень пользователя — не ниже point.level
@@ -22,7 +23,14 @@ export const ROLE_TITLES = {
   auto: 'Автоуправление',
   errStatus: 'Статус ошибки',
   errCode: 'Код ошибки',
+  syncErr: 'Не принятые команды',
+  source: 'Последнее изменение',
 };
+
+// Маска «кондиционер не принял команду ПЛК» (роль syncErr, функция ПЛК REJ_MASK): бит → параметр
+export const SYNC_ERR_BITS = [[1, 'статус'], [2, 'режим'], [4, 'скорость'], [8, 'уставка']];
+// Кто последним менял режим (роль source, выход HVAC_SYNC.uSource)
+export const SOURCE_LABELS = { 1: 'пульт кондиционера', 2: 'меню ПЛК', 3: 'приложение', 4: 'автоматика ПЛК' };
 
 const ROOM_KEY_RE = /^room\d+$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -95,10 +103,38 @@ export function optionLabel(point, value) {
 export function sameValue(role, a, b) {
   if (a === undefined || a === null || b === undefined || b === null) return false;
   if (role === 'power') return isOn(a) === isOn(b);
+  // Параметр общих настроек: вкл/выкл может прийти как true/false или 'ON'/'OFF'
+  const flag = (v) => typeof v === 'boolean' || v === 'ON' || v === 'OFF';
+  if (role === 'control' && (flag(a) || flag(b))) return isOn(a) === isOn(b);
   return Number(a) === Number(b);
 }
 
 // Можно ли пользователю этого уровня менять точку
 export function canWrite(point, level) {
   return Boolean(point?.writable) && (Number(level) || 0) >= (point.level || 1);
+}
+
+// Параметры, которые кондиционер не принял: ['режим', 'скорость']; маски нет или 0 — []
+export function syncErrList(value) {
+  const mask = Number(value);
+  if (!Number.isFinite(mask) || mask <= 0) return [];
+  return SYNC_ERR_BITS.filter(([bit]) => (mask & bit) !== 0).map(([, name]) => name);
+}
+
+// Сводка установки для плашки «Состояние K1» (вкладка «Состояние устройств»), по важности:
+// нет связи → ошибка кондиционера → не принял команду → включён / выключен.
+// tone — 'alarm' (нет связи, ошибка), 'warning' (не принял команду) или ''.
+export function unitSummary(config, unit) {
+  const value = (role) => pointValue(config, unit?.points?.[role]);
+  const link = value('link');
+  if (unit?.points?.link && link !== undefined && link !== null && !isOn(link)) return { text: 'Нет связи', tone: 'alarm' };
+  const err = value('errStatus');
+  if (err !== undefined && err !== null && Number(err) !== 0) {
+    const code = value('errCode');
+    return { text: code !== undefined && code !== null && Number(code) !== 0 ? `Ошибка ${code}` : 'Ошибка', tone: 'alarm' };
+  }
+  if (syncErrList(value('syncErr')).length) return { text: 'Не принял команду', tone: 'warning' };
+  const power = value('power');
+  if (power === undefined || power === null) return { text: '—', tone: '' };
+  return { text: isOn(power) ? 'Включён' : 'Выключен', tone: '' };
 }

@@ -17,6 +17,7 @@ import scenarios from './modules/scenarios';
 import modes from './modules/modes';
 import paramTitles from './modules/paramTitles';
 import climate from './modules/climate';
+import controls from './modules/controls';
 
 // Поля payload → ключи localStorage (выбор пользователя переживает перезагрузку)
 const PERSISTED_PAYLOAD_KEYS = {
@@ -53,6 +54,7 @@ const store = createStore({
     modes,
     paramTitles,
     climate,
+    controls,
   },
 
   mutations: {

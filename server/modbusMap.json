@@ -234,6 +234,10 @@
       "address": 16387,
       "dataType": "int16",
       "writable": false,
+      "climate": {
+        "unit": "K1",
+        "role": "syncErr"
+      },
       "comment": "net_K1_syncErr - K1 не принял команду ПЛК: бит 0 питание, бит 1 режим, бит 2 скорость, бит 3 уставка"
     },
     {
@@ -247,6 +251,10 @@
       "address": 16389,
       "dataType": "int16",
       "writable": false,
+      "climate": {
+        "unit": "K1",
+        "role": "source"
+      },
       "comment": "net_K1_source - K1: кто последним менял режим (1 пульт, 2 меню ПЛК, 3 приложение, 4 автоматика)"
     },
     {
@@ -475,6 +483,10 @@
       "address": 16388,
       "dataType": "int16",
       "writable": false,
+      "climate": {
+        "unit": "K2",
+        "role": "syncErr"
+      },
       "comment": "net_K2_syncErr - K2 не принял команду ПЛК: бит 0 питание, бит 1 режим, бит 2 скорость, бит 3 уставка"
     },
     {
@@ -488,6 +500,10 @@
       "address": 16390,
       "dataType": "int16",
       "writable": false,
+      "climate": {
+        "unit": "K2",
+        "role": "source"
+      },
       "comment": "net_K2_source - K2: кто последним менял режим (1 пульт, 2 меню ПЛК, 3 приложение, 4 автоматика)"
     },
     {
@@ -582,8 +598,22 @@
       "address": 16420,
       "dataType": "int16",
       "writable": true,
-      "level": 2,
-      "comment": "net_System - работа ПЛК: разрешение управления системой (SYS_CTRL)"
+      "level": 3,
+      "comment": "net_System - управление с ПЛК: 1 включено, 0 выключено (SYS_CTRL)"
+    },
+    {
+      "room": "common",
+      "request": "system",
+      "item_name": "dAutoMng25",
+      "item_type": "bool",
+      "title": "autoMng",
+      "group": "Общие настройки",
+      "table": "holding",
+      "address": 16384,
+      "dataType": "int16",
+      "writable": true,
+      "level": 3,
+      "comment": "net_autoMng - автоуправление ПЛК (общее для K1 и K2): тот же регистр, что dAutoMng17 и dAutoMng18 — плашка «Общие настройки»"
     },
     {
       "room": "common",
@@ -596,6 +626,7 @@
       "address": 16421,
       "dataType": "int16",
       "writable": true,
+      "level": 3,
       "comment": "net_userSeason - сезон, выбранный пользователем"
     },
     {
@@ -622,7 +653,7 @@
       "address": 16385,
       "dataType": "int16",
       "writable": true,
-      "level": 2,
+      "level": 3,
       "comment": "net_alarmIgnore - игнорировать аварию: авария не останавливает систему"
     },
     {

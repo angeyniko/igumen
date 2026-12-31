@@ -108,9 +108,22 @@ test('modbusMap.json: автоуправление K1 и K2 — один рег�
     .toEqual([['K1', 16384, true, 3], ['K2', 16384, true, 3]]);
 });
 
-test('modbusMap.json: работа системы (16420) и игнорирование аварии (16385) — запись с уровня 2', () => {
+test('modbusMap.json: общие настройки — управление с ПЛК, автоуправление, сезон пользователя, работа при аварии — запись с уровня 3', () => {
   const map = require('../../modbusMap.json');
   const tags = (Array.isArray(map) ? map : Object.values(map).find(Array.isArray))
-    .filter((t) => [16420, 16385].includes(t.address));
-  expect(tags.map((t) => [t.address, t.writable, t.level]).sort()).toEqual([[16385, true, 2], [16420, true, 2]]);
+    .filter((t) => t.room === 'common' && t.writable);
+  expect(tags.map((t) => [t.item_name, t.address, t.level]).sort())
+    .toEqual([['dAutoMng25', 16384, 3], ['dStatus01', 16420, 3], ['dStatus02', 16421, 3], ['dStatus19', 16385, 3]]);
+});
+
+test('buildControls: записываемые параметры, кроме точек кондиционера; requiredLevels учитывает их', () => {
+  const tags = [
+    { dID: 'igumen', room: 'common', request: 'system', item_name: 'dStatus01', writable: true, level: 3 },
+    { dID: 'igumen', room: 'common', request: 'system', item_name: 'dStatus16', writable: false },
+    { dID: 'igumen', room: 'room01', request: 'system', item_name: 'dMode07', writable: true, level: 3, climate: { unit: 'K1', role: 'mode' } },
+    { dID: 'igumen', room: 'room01', request: 'system', item_name: 'aRelay01', writable: true },
+  ];
+  const controls = cm.buildControls(tags);
+  expect(controls).toEqual({ igumen: { 'common|system|dStatus01': { level: 3 }, 'room01|system|aRelay01': { level: 1 } } });
+  expect(cm.requiredLevels({}, controls.igumen)).toEqual({ 'common|dStatus01': 3 });
 });

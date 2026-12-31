@@ -40,7 +40,8 @@ function createScenarioService({ store, wsManager, auth, onChange = () => {}, re
   // Точки действий set сценария, в которые автору писать нельзя
   async function checkActionLevels(dID, sc, actor) {
     if (!actor) return;
-    const levels = requiredLevels((await readConfig(dID))?.climate);
+    const config = await readConfig(dID);
+    const levels = requiredLevels(config?.climate, config?.controls);
     const denied = [...(sc?.then || []), ...(sc?.else || [])]
       .map((a) => a && a.set)
       .filter((ref) => ref && levels[`${ref.room}|${ref.item}`] > (actor.level || 0));

@@ -34,5 +34,8 @@ server/test-config-data/
 .idea/
 .vscode/
 
+# Подписи параметров объекта (шаблон: server/paramLabels.example.json)
+server/paramLabels.json
+
 # Локальная конфигурация Modbus RTU (шаблон: server/modBus/modbusConf.example.json)
 server/modBus/modbusConf.json

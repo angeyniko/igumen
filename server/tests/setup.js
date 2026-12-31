@@ -12,6 +12,8 @@ process.env.DATA_DIR = path.join(os.tmpdir(), `igumen-test-${process.pid}-${Date
 process.env.USERS_FILE = path.join(process.env.DATA_DIR, 'users.enc');
 process.env.AUTH_KEY_FILE = path.join(process.env.DATA_DIR, 'auth.key');
 process.env.AUTH_BCRYPT_ROUNDS = '4';
+// Подписи параметров: рабочий файл — во временном каталоге (создаётся из образца), не в репозитории
+process.env.PARAM_LABELS_FILE = path.join(process.env.DATA_DIR, 'paramLabels.json');
 
 jest.setTimeout(20000);
 

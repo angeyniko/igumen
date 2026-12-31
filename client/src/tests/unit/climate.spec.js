@@ -183,3 +183,38 @@ describe('store/climate: диагностика в консоль', () => {
     ]);
   });
 });
+
+describe('сводка установки и маска не принятых команд', () => {
+  const { unitSummary, syncErrList, sameValue } = require('@/utils/climate');
+  const unit = {
+    points: {
+      link: { room: 'r', section: 'system', item: 'link' },
+      power: { room: 'r', section: 'system', item: 'power' },
+      errStatus: { room: 'r', section: 'system', item: 'err' },
+      errCode: { room: 'r', section: 'system', item: 'code' },
+      syncErr: { room: 'r', section: 'system', item: 'sync' },
+    },
+  };
+  const cfg = (v) => ({ r: { system: Object.fromEntries(Object.entries(v).map(([k, value]) => [k, { value }])) } });
+
+  test('по важности: связь → ошибка → не принял команду → вкл/выкл', () => {
+    expect(unitSummary(cfg({ link: 0, err: 1, power: 1 }), unit)).toEqual({ text: 'Нет связи', tone: 'alarm' });
+    expect(unitSummary(cfg({ link: 1, err: 1, code: 7, power: 1 }), unit)).toEqual({ text: 'Ошибка 7', tone: 'alarm' });
+    expect(unitSummary(cfg({ link: 1, err: 0, sync: 2, power: 1 }), unit)).toEqual({ text: 'Не принял команду', tone: 'warning' });
+    expect(unitSummary(cfg({ link: 1, power: 0 }), unit)).toEqual({ text: 'Выключен', tone: '' });
+    expect(unitSummary(cfg({}), unit)).toEqual({ text: '—', tone: '' });
+  });
+
+  test('syncErrList раскладывает маску по параметрам', () => {
+    expect(syncErrList(0)).toEqual([]);
+    expect(syncErrList(10)).toEqual(['режим', 'уставка']);
+    expect(syncErrList('15')).toEqual(['статус', 'режим', 'скорость', 'уставка']);
+  });
+
+  test("sameValue('control'): вкл/выкл в любом виде", () => {
+    expect(sameValue('control', true, 1)).toBe(true);
+    expect(sameValue('control', 'OFF', 0)).toBe(true);
+    expect(sameValue('control', 2, 2)).toBe(true);
+    expect(sameValue('control', 1, 0)).toBe(false);
+  });
+});

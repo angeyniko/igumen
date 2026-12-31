@@ -224,7 +224,10 @@ describe('режимы, сценарии, уведомления, названи
     await handlePost(CLIENT, post('paramTitles', { room: 'room1', section: 'setpoints', item: 'sTemp', title: 'Уставка зала' }));
     wsManager.sendToConnection.mockClear();
     await handleGet(CLIENT, { type: 'get', request: 'paramTitles', name: DID });
-    expect(sent()).toContainEqual(expect.objectContaining({ request: 'paramTitles', payload: { items: { 'room1|setpoints|sTemp': 'Уставка зала' } } }));
+    expect(sent()).toContainEqual(expect.objectContaining({
+      request: 'paramTitles',
+      payload: expect.objectContaining({ items: { 'room1|setpoints|sTemp': 'Уставка зала' }, labels: expect.any(Object) }),
+    }));
   });
 });
 
