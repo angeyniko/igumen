@@ -1,8 +1,10 @@
 <!-- components/SetpointScreen.vue -->
 <!-- Полноэкранная панель изменения значения (уставка, часы/минуты расписания, порог и т.п.).
      Подключается в MainView.vue; сам рендерится в <body> через Teleport.
-     Значение меняется кнопками −/+ или круговым свайпом по внешнему кольцу.
-     Вкл/выкл (реле, освещение): кнопок −/+ нет — переключение нажатием на круг (или Enter / пробел). -->
+     Дуговая шкала от нижней до верхней границы: дуга до уставки — цветом тона (нагрев / охлаждение),
+     точка — фактическое значение. Значение меняется кнопками −/+ (телефон), колесом, стрелками или круговым
+     движением по шкале (ПК и телефон).
+     Вкл/выкл (реле, освещение): кнопок −/+ нет — переключение нажатием на шкалу (или Enter / пробел). -->
 <template>
   <Teleport to="body">
     <div
@@ -28,17 +30,22 @@
         >✕</button>
       </div>
 
-      <!-- Центральный блок -->
+      <!-- Центральный блок: дуговая шкала от нижней границы до верхней (вариант B, 31.12.2026).
+           Дуга до уставки — цветом тона: нагрев оранжевый, охлаждение синий; точка — фактическое значение.
+           Вкл/выкл: дуга целиком, включено — зелёная; нажатие на шкалу переключает. -->
       <div class="setpoint-center-area">
-        <!-- Внешняя окружность: круговой свайп -->
         <div
           ref="ring"
-          class="setpoint-outer-ring"
-          :class="{ 'is-toggle': isBoolean }"
-          :role="isBoolean ? 'switch' : null"
+          class="setpoint-arc"
+          :class="{ 'is-toggle': isBoolean, 'is-on': isBoolean && currentValue }"
+          :role="isBoolean ? 'switch' : 'slider'"
           :aria-checked="isBoolean ? String(currentValue) : null"
-          :aria-label="isBoolean ? `${paramTitle}: ${displayValue}. Нажмите, чтобы переключить` : null"
-          :tabindex="isBoolean ? 0 : null"
+          :aria-valuemin="isBoolean ? null : low"
+          :aria-valuemax="isBoolean ? null : high"
+          :aria-valuenow="isBoolean || currentValue === null ? null : currentValue"
+          :aria-valuetext="isBoolean ? null : `${displayValue}${unit}`"
+          :aria-label="isBoolean ? `${paramTitle}: ${displayValue}. Нажмите, чтобы переключить` : paramTitle"
+          tabindex="0"
           data-test="setpoint-ring"
           @keydown.enter.prevent="onRingClick"
           @keydown.space.prevent="onRingClick"
@@ -46,44 +53,45 @@
           @pointermove="onPointerMove"
           @pointerup="onPointerUp"
           @pointercancel="onPointerUp"
-          @click.self="onRingClick"
+          @click="onRingClick"
         >
-          <!-- Кнопки −/+ только в мобильном режиме; на ПК — колесо, стрелки ↑↓ и перетаскивание кольца -->
-          <button
-            v-if="mobile && !isBoolean"
-            type="button"
-            class="setpoint-btn minus"
-            aria-label="Уменьшить"
-            @pointerdown.stop
-            @click="changeValue(-1)"
-          >
-            <span>−</span>
-          </button>
+          <svg viewBox="0 0 300 300" aria-hidden="true" focusable="false">
+            <circle class="setpoint-arc-track" cx="150" cy="150" r="130" :stroke-dasharray="`${ARC} ${CIRCLE}`" transform="rotate(135 150 150)" />
+            <circle
+              class="setpoint-arc-progress"
+              cx="150" cy="150" r="130"
+              :stroke-dasharray="progressDash"
+              transform="rotate(135 150 150)"
+              data-test="setpoint-arc"
+            />
+            <circle v-if="marker" class="setpoint-arc-marker" :cx="marker.x" :cy="marker.y" r="8" data-test="setpoint-marker" />
+          </svg>
 
-          <!-- Внутренняя окружность: значение -->
-          <div class="setpoint-inner-circle">
+          <div class="setpoint-arc-center">
+            <span v-if="!isBoolean" class="setpoint-arc-label">{{ paramTitle }}</span>
             <div class="setpoint-value-row">
               <span class="setpoint-value-large">{{ displayValue }}</span>
               <span v-if="unit && !isBoolean" class="setpoint-unit-large">{{ unit }}</span>
             </div>
-
             <div v-if="hasActual" class="setpoint-actual-small" data-test="setpoint-actual">
               <span class="setpoint-actual-label">сейчас</span>
               {{ actualText }}<span v-if="unit && !isBoolean" class="unit">{{ unit }}</span>
             </div>
           </div>
 
-          <button
-            v-if="mobile && !isBoolean"
-            type="button"
-            class="setpoint-btn plus"
-            aria-label="Увеличить"
-            @pointerdown.stop
-            @click="changeValue(1)"
-          >
-            <span>+</span>
-          </button>
+          <template v-if="!isBoolean">
+            <span class="setpoint-arc-limit is-low">{{ limitText(low) }}</span>
+            <span class="setpoint-arc-limit is-high">{{ limitText(high) }}</span>
+          </template>
         </div>
+
+        <!-- Кнопки −/+ только в мобильном режиме; на ПК — колесо, стрелки ↑↓ и перетаскивание по шкале -->
+        <div v-if="mobile && !isBoolean" class="setpoint-steps">
+          <button type="button" class="setpoint-btn minus" aria-label="Уменьшить" @click="changeValue(-1)">−</button>
+          <button type="button" class="setpoint-btn plus" aria-label="Увеличить" @click="changeValue(1)">+</button>
+        </div>
+
+        <p v-if="toneCaption" class="setpoint-tone-caption" data-test="setpoint-tone">{{ toneCaption }}</p>
       </div>
 
       <p v-if="!mobile || isBoolean" class="setpoint-hint" data-test="setpoint-hint">
@@ -97,6 +105,9 @@
 import { getTone } from '@/utils/tone';
 
 const ANGLE_THRESHOLD = 20; // градусов поворота на один шаг
+// Дуга шкалы: окружность r=130 в поле 300×300, видимая часть — 270° (от 135° по часовой)
+const CIRCLE = 2 * Math.PI * 130;
+const ARC = CIRCLE * 0.75;
 const WHEEL_THRESHOLD = 50; // накопленный deltaY на один шаг (один «щелчок» колеса ≈ 100)
 
 // Значение приходит из store/сервера в разном виде: число, boolean, 'ON'/'OFF', числовая строка
@@ -134,6 +145,8 @@ export default {
 
   data() {
     return {
+      ARC: ARC.toFixed(1),
+      CIRCLE: CIRCLE.toFixed(1),
       currentValue: normalizeValue(this.setPoint),
       isDragging: false,
       lastAngle: 0,
@@ -157,6 +170,37 @@ export default {
 
     isBoolean() {
       return typeof this.currentValue === 'boolean';
+    },
+
+    // Доля шкалы для значения (0…1)
+    fraction() {
+      return (v) => {
+        const span = this.high - this.low;
+        if (!(span > 0) || !Number.isFinite(Number(v))) return 0;
+        return Math.min(1, Math.max(0, (Number(v) - this.low) / span));
+      };
+    },
+    // Дуга до уставки; вкл/выкл — вся дуга (цвет — включено / выключено)
+    progressDash() {
+      const f = this.isBoolean ? 1 : (this.currentValue === null ? 0 : this.fraction(this.currentValue));
+      return `${(f * ARC).toFixed(1)} ${CIRCLE.toFixed(1)}`;
+    },
+    // Точка фактического значения на шкале (только число)
+    marker() {
+      if (this.isBoolean) return null;
+      const v = normalizeValue(this.actualValue);
+      if (typeof v !== 'number') return null;
+      const a = ((135 + this.fraction(v) * 270) * Math.PI) / 180;
+      return { x: (150 + 130 * Math.cos(a)).toFixed(1), y: (150 + 130 * Math.sin(a)).toFixed(1) };
+    },
+    // Подпись под шкалой — для температуры: нагрев, охлаждение или уставка достигнута
+    toneCaption() {
+      if (this.isBoolean || !String(this.unit).includes('°')) return '';
+      const v = normalizeValue(this.actualValue);
+      if (typeof v !== 'number' || this.currentValue === null) return '';
+      if (this.tone === 'is-warm') return 'Нагрев до уставки';
+      if (this.tone === 'is-cool') return 'Охлаждение до уставки';
+      return 'Уставка достигнута';
     },
     hasActual() {
       return this.actualValue !== null && this.actualValue !== undefined && this.actualValue !== '';
@@ -226,7 +270,12 @@ export default {
       }
     },
 
-    // Клик по самому кольцу (не по кнопкам): переключает булево значение (актуально для ПК)
+    // Подпись границы шкалы: 16 °C → «16°»
+    limitText(v) {
+      return `${Number(v).toFixed(decimalsOf(this.step))}${String(this.unit).includes('°') ? '°' : ''}`;
+    },
+
+    // Нажатие на шкалу: переключает булево значение
     onRingClick() {
       if (this.isBoolean) this.changeValue(1);
     },
