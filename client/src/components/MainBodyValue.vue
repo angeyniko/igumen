@@ -39,7 +39,8 @@
 
         <!-- Фактическое значение -->
         <div class="sensor-actual-value">
-          {{ formattedValue(value) }}<span v-if="unit && value !== null" class="unit">{{ unit }}</span>
+          {{ formattedValue(value) }}<span v-if="unit && value !== null" class="unit">{{ unit }}</span><span
+            v-if="pending" class="sensor-pending" data-test="card-pending"> …</span>
         </div>
       </div>
       <!-- Время последнего обновления -->
@@ -76,6 +77,8 @@ export default {
     alarm: { type: Boolean, default: false },                   // тревога (сводка кондиционера: нет связи, ошибка)
     // Иконка по значению: { icon?, state?, spin? } (server/paramLabels.json → icons, сводка кондиционера)
     icon: { type: Object, default: null },
+    // Команда отправлена, ПЛК ещё не вернул значение — «…» после значения
+    pending: { type: Boolean, default: false },
   },
 
   emits: ['icon-click', 'content-click'],

@@ -70,3 +70,8 @@ describe('MainBodyValue: иконка по значению (paramLabels icons)'
     expect(svg(w).classes()).toContain('sensor-svg--alarm');
   });
 });
+
+test('pending — «…» после значения', () => {
+  const w = mount(MainBodyValue, { props: { paramTitle: 'Сезон', value: 'Зима', pending: true }, global: { stubs: { SensorIcon: true } } });
+  expect(w.find('[data-test="card-pending"]').exists()).toBe(true);
+});

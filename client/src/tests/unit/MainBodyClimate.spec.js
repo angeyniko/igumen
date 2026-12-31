@@ -12,9 +12,13 @@ import { climateIndex } from '@/utils/climate';
 import { climateConfig, MODE } from './climateFixtures';
 import { getTab } from '@/utils/mainTabs';
 
-function ctxFor(config) {
+function ctxFor(config, { level = 3, pending = {} } = {}) {
   const ctx = {
     config,
+    level,
+    dID: 'igumen',
+    getConfig: () => config,
+    pendingOf: (point) => pending[`${point.room}|${point.item}`] || null,
     climate: climateIndex(config),
     controls: config.controls || {},
     getSensorTitle: (k) => k,
@@ -24,7 +28,7 @@ function ctxFor(config) {
     clearSelection: jest.fn(),
   };
   for (const m of ['_buildItem', '_resolveSetpoint', 'getSensorValue', 'getTimeDiff', 'itemId',
-    '_roomItem', '_collectItems', '_climateItems', '_hiddenClimate', '_summaryItems']) {
+    '_roomItem', '_collectItems', '_climateItems', '_hiddenClimate', '_summaryItems', '_toggleCommand', 'isPendingItem']) {
     ctx[m] = MainBody.methods[m].bind(ctx);
   }
   return ctx;
@@ -123,11 +127,11 @@ describe('MainBody: плашки кондиционера', () => {
     expect(items.dStatus23.options.map((o) => o.value)).toEqual([0, 1, 3]);
   });
 
-  test('«Общие настройки»: параметр из config.controls открывает его редактирование', () => {
+  test('«Общие настройки»: параметр из config.controls без прав на изменение — открывает окно (просмотр)', () => {
     const cfg = climateConfig();
     cfg.common = { title: 'Общие', system: { dStatus02: { value: 1, type: 'bool' }, dStatus16: { value: 1, type: 'bool' } } };
     cfg.controls = { 'common|system|dStatus02': { level: 3 } };
-    const ctx = ctxFor(cfg);
+    const ctx = ctxFor(cfg, { level: 2 });
     const items = MainBody.methods._collectItems.call(ctx, 'common', cfg.common, 'system', false, Date.now(), getTab('general'));
     const byKey = Object.fromEntries(items.map((i) => [i.paramKey, i]));
     expect(byKey.dStatus02.control).toEqual({ level: 3 });
@@ -158,5 +162,64 @@ describe('MainBody: плашки кондиционера', () => {
     const groups = MainBody.methods._getRoomData.call(ctx, cfg, getTab('control'), Date.now());
     expect(groups.find((g) => g.roomKey === 'room01').items.map((i) => i.paramKey))
       .toEqual(Object.keys(cfg.room01.sensors));
+  });
+});
+
+describe('MainBody: два состояния — переключение нажатием на плашку', () => {
+  const generalCfg = (value = 1, extra = {}) => {
+    const cfg = climateConfig();
+    cfg.common = { title: 'Общие', system: { dStatus02: { value, type: 'bool' } } };
+    cfg.controls = { 'common|system|dStatus02': { level: 3 } };
+    Object.assign(cfg, extra);
+    return cfg;
+  };
+  const generalItem = (ctx, cfg) => MainBody.methods._collectItems
+    .call(ctx, 'common', cfg.common, 'system', false, Date.now(), getTab('general'))
+    .find((i) => i.paramKey === 'dStatus02');
+
+  test('«Общие настройки», уровень 3: команда противоположного значения без окна', () => {
+    const cfg = generalCfg(1);
+    const ctx = ctxFor(cfg);
+    MainBody.methods.selectItem.call(ctx, generalItem(ctx, cfg));
+    expect(ctx.$store.dispatch).toHaveBeenCalledWith('climate/send', expect.objectContaining({
+      role: 'control', point: { room: 'common', section: 'system', item: 'dStatus02' }, value: 0, source: 'ПЛК',
+    }));
+    expect(ctx.$store.dispatch).not.toHaveBeenCalledWith('controls/open', expect.anything());
+  });
+
+  test('прошлая команда ещё ждёт ПЛК — нажатие пропускается', () => {
+    const cfg = generalCfg(1);
+    const ctx = ctxFor(cfg, { pending: { 'common|dStatus02': { role: 'control', value: 0 } } });
+    const item = generalItem(ctx, cfg);
+    expect(MainBody.methods.isPendingItem.call(ctx, item)).toBe(true);
+    MainBody.methods.selectItem.call(ctx, item);
+    expect(ctx.$store.dispatch).not.toHaveBeenCalled();
+  });
+
+  test('больше двух вариантов — окно выбора', () => {
+    const cfg = generalCfg(1);
+    const ctx = ctxFor(cfg);
+    const item = { ...generalItem(ctx, cfg), options: [{ value: 0, label: 'a' }, { value: 1, label: 'b' }, { value: 2, label: 'c' }] };
+    MainBody.methods.selectItem.call(ctx, item);
+    expect(ctx.$store.dispatch).toHaveBeenCalledWith('controls/open', expect.anything());
+  });
+
+  test('«Статус» кондиционера: включён → команда false; нет связи или автоуправление — панель', () => {
+    const power = (values, opts) => {
+      const cfg = climateConfig(values);
+      const ctx = ctxFor(cfg, opts);
+      const item = collectCtx(ctx, cfg).dStatus06;
+      MainBody.methods.selectItem.call(ctx, item);
+      return ctx.$store.dispatch.mock.calls;
+    };
+    function collectCtx(ctx, cfg) {
+      const items = MainBody.methods._collectItems.call(ctx, 'room01', cfg.room01, 'system', false, Date.now());
+      return Object.fromEntries(items.map((i) => [i.paramKey, i]));
+    }
+    expect(power({ dStatus06: 1 })).toEqual([['climate/send', expect.objectContaining({ role: 'power', value: false })]]);
+    expect(power({ dStatus06: 0 })).toEqual([['climate/send', expect.objectContaining({ role: 'power', value: true })]]);
+    expect(power({ dStatus06: 1, dConnect09: 0 })[0][0]).toBe('climate/open');
+    expect(power({ dStatus06: 1, dAutoMng17: 1 })[0][0]).toBe('climate/open');
+    expect(power({ dStatus06: 1 }, { level: 1 })[0][0]).toBe('climate/open');
   });
 });

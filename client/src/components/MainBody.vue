@@ -32,6 +32,7 @@
             :notificationConfigured="!!notificationItemOf(notificationIdOf(item))"
             :alarm="item.alarm"
             :icon="item.icon"
+            :pending="isPendingItem(item)"
             @content-click="selectItem(item)"
             @icon-click="openNotification(item)"
           />
@@ -49,7 +50,9 @@ import logger from '../store/modules/logger.js';
 import { parseMoscowDate } from '@/utils/timeUtils';
 import { COMMON_KEY, DEFAULT_TAB, TAB_KEYS, getTab } from '@/utils/mainTabs';
 import { notificationId } from '@/store/modules/notifications';
-import { climateIndex, climateUnits, optionLabel, unitSummary } from '@/utils/climate';
+import {
+  climateIndex, climateUnits, optionLabel, unitSummary, findUnit, pointValue, isOn, canWrite, sameValue,
+} from '@/utils/climate';
 import { titleKey, valueLabel, valueOptions, valueIcon } from '@/utils/paramTitles';
 
 // Настраивать уведомления может пользователь уровня 2 и выше (как и сервер: post/notification)
@@ -89,6 +92,7 @@ export default {
     ...mapGetters('sortParams', ['getSensorTitle', 'getUnit']),
     ...mapGetters(['dID', 'level', 'typeSettingsKey', 'showSetpoint']),
     ...mapGetters('notifications', { isNotificationActive: 'isActive', notificationItemOf: 'itemOf' }),
+    ...mapGetters('climate', ['pendingOf']),
     currentTab() {
       return getTab(this.activeTab);
     },
@@ -456,7 +460,47 @@ export default {
       return !!this.selectedItem && this.itemId(this.selectedItem) === this.itemId(item);
     },
 
+    // Плашка с двумя состояниями, которую можно переключить нажатием, без окна:
+    // параметр «Общих настроек» вкл/выкл (или с двумя вариантами 0/1) и статус кондиционера.
+    // { point, role, value, title, source } — команда; 'busy' — прошлая команда ещё ждёт ПЛК (нажатие
+    // пропускается); null — переключить нельзя (нет прав, нет связи, автоуправление ПЛК, не два состояния):
+    // тогда открывается окно, оно объясняет причину.
+    _toggleCommand(item) {
+      const point = { room: item.roomKey, section: item.section, item: item.paramKey };
+      if (this.isPendingItem(item)) return 'busy';
+      const current = pointValue(this.config, point);
+
+      if (item.control) {
+        const opts = item.options;
+        const twoState = !opts || (opts.length === 2 && opts.every((o) => o.value === 0 || o.value === 1));
+        if (!twoState || (Number(this.level) || 0) < (Number(item.control.level) || 1)) return null;
+        return { point, role: 'control', value: isOn(current) ? 0 : 1, title: item.paramTitle, source: 'ПЛК' };
+      }
+
+      const c = item.climateId && !item.setpointKey ? this.climate[`${point.room}|${point.section}|${point.item}`] : null;
+      if (c?.role !== 'power' || !canWrite(c.point, this.level)) return null;
+      const unit = findUnit(this.config, c.unitId);
+      const link = pointValue(this.config, unit?.points.link);
+      if (link !== undefined && link !== null && !isOn(link)) return null;
+      if (isOn(pointValue(this.config, unit?.points.auto))) return null;
+      return { point: c.point, role: 'power', value: !isOn(current), title: null, source: 'кондиционер' };
+    },
+
+    // Отправлено и ПЛК ещё не вернул — на плашке «…»
+    isPendingItem(item) {
+      const point = { room: item.roomKey, section: item.section, item: item.paramKey };
+      const p = this.pendingOf(point);
+      return Boolean(p) && !sameValue(p.role, pointValue(this.config, point), p.value);
+    },
+
     selectItem(item) {
+      // Два состояния — переключение нажатием (команда и ожидание ПЛК — climate/send)
+      const toggle = (item.control || item.climateRole === 'power') ? this._toggleCommand(item) : null;
+      if (toggle) {
+        this.clearSelection();
+        if (toggle !== 'busy') this.$store.dispatch('climate/send', toggle);
+        return;
+      }
       // Параметр общих настроек, который можно менять: его редактирование
       if (item.control) {
         this.clearSelection();
