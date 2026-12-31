@@ -7,7 +7,7 @@ jest.mock('@/store/modules/logger', () => ({
 }));
 
 import { createStore } from 'vuex';
-import { overlayTitles } from '@/utils/paramTitles';
+import { overlayTitles, valueIcon } from '@/utils/paramTitles';
 import paramTitles from '@/store/modules/paramTitles';
 import config from '@/store/modules/config';
 import { pointOptions } from '@/utils/scenarioModel';
@@ -93,5 +93,25 @@ describe('подписи по умолчанию (server/paramLabels.json)', () 
     expect(valueOptions({ 3: 'Приложение', 1: 'Пульт' })).toEqual([{ value: 1, label: 'Пульт' }, { value: 3, label: 'Приложение' }]);
     expect(valueOptions({})).toBeNull();
     expect(valueOptions(null)).toBeNull();
+  });
+});
+
+describe('иконки по значению (paramLabels icons)', () => {
+  test('valueIcon: вкл/выкл и числа; нет записи — null', () => {
+    const icons = { 0: { state: 'standby' }, 1: { state: 'ok' }, 3: { icon: 'fan-speed' } };
+    expect(valueIcon(icons, 'ON')).toEqual({ state: 'ok' });
+    expect(valueIcon(icons, false)).toEqual({ state: 'standby' });
+    expect(valueIcon(icons, 3)).toEqual({ icon: 'fan-speed' });
+    expect(valueIcon(icons, 2)).toBeNull();
+    expect(valueIcon(null, 1)).toBeNull();
+    expect(valueIcon(icons, null)).toBeNull();
+  });
+
+  test('overlayTitles кладёт icons в _meta и снимает их при следующем наложении', () => {
+    const cfg = { common: { system: { dStatus16: { value: 1 } } } };
+    overlayTitles(cfg, {}, { 'common|system|dStatus16': { title: 'Действующий сезон', icons: { 1: { icon: 'snowflake' } } } });
+    expect(cfg.common._meta['system|dStatus16'].icons).toEqual({ 1: { icon: 'snowflake' } });
+    overlayTitles(cfg, {}, {});
+    expect(cfg.common._meta?.['system|dStatus16']).toBeUndefined();
   });
 });

@@ -123,18 +123,21 @@ export function syncErrList(value) {
 
 // Сводка установки для плашки «Состояние K1» (вкладка «Состояние устройств»), по важности:
 // нет связи → ошибка кондиционера → не принял команду → включён / выключен.
-// tone — 'alarm' (нет связи, ошибка), 'warning' (не принял команду) или ''.
+// tone — 'alarm' (нет связи, ошибка), 'warning' (не принял команду) или '';
+// state — цвет иконки плашки: alarm (красный), warn (жёлтый), ok (включён — зелёный), standby (выключен — оранжевый).
 export function unitSummary(config, unit) {
   const value = (role) => pointValue(config, unit?.points?.[role]);
   const link = value('link');
-  if (unit?.points?.link && link !== undefined && link !== null && !isOn(link)) return { text: 'Нет связи', tone: 'alarm' };
+  if (unit?.points?.link && link !== undefined && link !== null && !isOn(link)) return { text: 'Нет связи', tone: 'alarm', state: 'alarm' };
   const err = value('errStatus');
   if (err !== undefined && err !== null && Number(err) !== 0) {
     const code = value('errCode');
-    return { text: code !== undefined && code !== null && Number(code) !== 0 ? `Ошибка ${code}` : 'Ошибка', tone: 'alarm' };
+    return { text: code !== undefined && code !== null && Number(code) !== 0 ? `Ошибка ${code}` : 'Ошибка', tone: 'alarm', state: 'alarm' };
   }
-  if (syncErrList(value('syncErr')).length) return { text: 'Не принял команду', tone: 'warning' };
+  if (syncErrList(value('syncErr')).length) return { text: 'Не принял команду', tone: 'warning', state: 'warn' };
   const power = value('power');
-  if (power === undefined || power === null) return { text: '—', tone: '' };
-  return { text: isOn(power) ? 'Включён' : 'Выключен', tone: '' };
+  if (power === undefined || power === null) return { text: '—', tone: '', state: '' };
+  return isOn(power)
+    ? { text: 'Включён', tone: '', state: 'ok' }
+    : { text: 'Выключен', tone: '', state: 'standby' };
 }

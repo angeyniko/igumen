@@ -198,11 +198,12 @@ describe('сводка установки и маска не принятых к
   const cfg = (v) => ({ r: { system: Object.fromEntries(Object.entries(v).map(([k, value]) => [k, { value }])) } });
 
   test('по важности: связь → ошибка → не принял команду → вкл/выкл', () => {
-    expect(unitSummary(cfg({ link: 0, err: 1, power: 1 }), unit)).toEqual({ text: 'Нет связи', tone: 'alarm' });
-    expect(unitSummary(cfg({ link: 1, err: 1, code: 7, power: 1 }), unit)).toEqual({ text: 'Ошибка 7', tone: 'alarm' });
-    expect(unitSummary(cfg({ link: 1, err: 0, sync: 2, power: 1 }), unit)).toEqual({ text: 'Не принял команду', tone: 'warning' });
-    expect(unitSummary(cfg({ link: 1, power: 0 }), unit)).toEqual({ text: 'Выключен', tone: '' });
-    expect(unitSummary(cfg({}), unit)).toEqual({ text: '—', tone: '' });
+    expect(unitSummary(cfg({ link: 0, err: 1, power: 1 }), unit)).toEqual({ text: 'Нет связи', tone: 'alarm', state: 'alarm' });
+    expect(unitSummary(cfg({ link: 1, err: 1, code: 7, power: 1 }), unit)).toEqual({ text: 'Ошибка 7', tone: 'alarm', state: 'alarm' });
+    expect(unitSummary(cfg({ link: 1, err: 0, sync: 2, power: 1 }), unit)).toEqual({ text: 'Не принял команду', tone: 'warning', state: 'warn' });
+    expect(unitSummary(cfg({ link: 1, power: 1 }), unit)).toEqual({ text: 'Включён', tone: '', state: 'ok' });
+    expect(unitSummary(cfg({ link: 1, power: 0 }), unit)).toEqual({ text: 'Выключен', tone: '', state: 'standby' });
+    expect(unitSummary(cfg({}), unit)).toEqual({ text: '—', tone: '', state: '' });
   });
 
   test('syncErrList раскладывает маску по параметрам', () => {

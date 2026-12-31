@@ -10,6 +10,13 @@
 //          своё название пользователя (paramTitleService, уровень 3) важнее.
 // values — подписи значений: «1» → «Включено», «0» → «Лето». Плашка показывает подпись вместо числа,
 //          уведомления и сценарии предлагают выбор из них. Для вкл/выкл ключи «1» и «0».
+// icons  — иконка плашки по значению: { "<значение>": { icon?, state?, spin? } }
+//          icon  — имя иконки спрайта (client/src/components/SensorIconSprite.vue, без «si-»);
+//          state — цвет: ok (зелёный), standby (оранжевый), warn (жёлтый), alarm (красный), off (серый);
+//          spin  — иконка вращается (работа системы).
+//
+// Образец — подписи по умолчанию: рабочий файл накладывается на него по полям записи (title, values,
+// icons). Новые записи и поля из обновлённого образца действуют, пока в рабочем файле нет своих.
 'use strict';
 
 const fs = require('fs');
@@ -22,6 +29,21 @@ const EXAMPLE = path.join(__dirname, '..', 'paramLabels.example.json');
 const KEY_RE = /^[A-Za-z0-9_-]{1,64}\|(sensors|system|setpoints)\|[\p{L}\p{N}_-]{1,64}$/u;
 const MAX_TITLE = 60;
 const MAX_LABEL = 40;
+const ICON_RE = /^[a-z0-9-]{1,32}$/;
+const ICON_STATES = ['ok', 'standby', 'warn', 'alarm', 'off'];
+
+function normalizeIcons(raw) {
+  const icons = {};
+  for (const [v, spec] of Object.entries(raw)) {
+    if (!Number.isFinite(Number(v)) || !isObj(spec)) continue;
+    const item = {};
+    if (typeof spec.icon === 'string' && ICON_RE.test(spec.icon)) item.icon = spec.icon;
+    if (ICON_STATES.includes(spec.state)) item.state = spec.state;
+    if (spec.spin === true) item.spin = true;
+    if (Object.keys(item).length) icons[String(Number(v))] = item;
+  }
+  return icons;
+}
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -49,6 +71,10 @@ function normalize(raw, source = 'paramLabels.json') {
       }
       if (Object.keys(values).length) item.values = values;
     }
+    if (isObj(entry.icons)) {
+      const icons = normalizeIcons(entry.icons);
+      if (Object.keys(icons).length) item.icons = icons;
+    }
     if (Object.keys(item).length) out[key] = item;
   }
   return out;
@@ -67,24 +93,39 @@ function createParamLabels({ file = FILE, example = EXAMPLE } = {}) {
     }
   }
 
-  // { "<room>|<section>|<item>": { title?, values? } }; нет файла или он неверный — {}
+  const mtime = (f) => {
+    try {
+      return fs.statSync(f).mtimeMs;
+    } catch {
+      return null;
+    }
+  };
+  const read = (f) => normalize(JSON.parse(fs.readFileSync(f, 'utf8')), path.basename(f));
+
+  // { "<room>|<section>|<item>": { title?, values?, icons? } }: образец, поверх него — рабочий файл
+  // (по полям записи). Нет рабочего файла — {}; он неверный — подписи не применяются вовсе.
   function get() {
     ensureFile();
-    let stat;
-    try {
-      stat = fs.statSync(file);
-    } catch {
-      return {};
-    }
-    if (stat.mtimeMs === cache.mtimeMs) return cache.labels;
+    const fileTime = mtime(file);
+    if (fileTime === null) return {};
+    const exampleTime = mtime(example);
+    if (fileTime === cache.mtimeMs && exampleTime === cache.exampleMs) return cache.labels;
     let labels = {};
     try {
-      labels = normalize(JSON.parse(fs.readFileSync(file, 'utf8')), path.basename(file));
+      const own = read(file);
+      let base = {};
+      try {
+        if (exampleTime !== null) base = read(example);
+      } catch (e) {
+        logger.logErrorMessage(`[paramLabels] - ❌ образец ${path.basename(example)}: ${e.message}`);
+      }
+      labels = { ...base };
+      for (const [key, entry] of Object.entries(own)) labels[key] = { ...(base[key] || {}), ...entry };
       logger.logInfoMessage(`[paramLabels] - подписи параметров: ${Object.keys(labels).length}`);
     } catch (e) {
       logger.logErrorMessage(`[paramLabels] - ❌ ${path.basename(file)}: ${e.message} — подписи не применяются`);
     }
-    cache = { mtimeMs: stat.mtimeMs, labels };
+    cache = { mtimeMs: fileTime, exampleMs: exampleTime, labels };
     return labels;
   }
 

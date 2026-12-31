@@ -1,29 +1,261 @@
 {
-  "_comment": "Образец подписей параметров (docs/param-titles.md). Рабочий файл — paramLabels.json рядом: создаётся из образца при первом запуске, правится на объекте, в git его нет. Ключ — «комната|раздел|параметр», title — название плашки, values — подписи значений.",
-
-  "common|system|dStatus01": { "title": "Управление с ПЛК", "values": { "0": "Выключено", "1": "Включено" } },
-  "common|system|dAutoMng25": { "title": "Автоуправление", "values": { "0": "Выключено", "1": "Включено" } },
-  "common|system|dStatus02": { "title": "Сезон пользователя", "values": { "0": "Лето", "1": "Зима" } },
-  "common|system|dStatus16": { "title": "Текущий сезон", "values": { "0": "Лето", "1": "Зима" } },
-  "common|system|dStatus19": { "title": "Работа при аварии", "values": { "0": "Выключено", "1": "Включено" } },
+  "_comment": "Образец подписей параметров (docs/param-titles.md). Рабочий файл — paramLabels.json рядом: создаётся из образца при первом запуске, правится на объекте, в git его нет; накладывается на образец по полям записи. Ключ — «комната|раздел|параметр», title — название плашки, values — подписи значений, icons — иконка по значению: { icon, state: ok|standby|warn|alarm|off, spin }.",
+  "common|system|dStatus01": {
+    "title": "Управление с ПЛК",
+    "values": {
+      "0": "Выключено",
+      "1": "Включено"
+    },
+    "icons": {
+      "0": {
+        "state": "standby"
+      },
+      "1": {
+        "state": "ok"
+      }
+    }
+  },
+  "common|system|dAutoMng25": {
+    "title": "Автоуправление",
+    "values": {
+      "0": "Выключено",
+      "1": "Включено"
+    },
+    "icons": {
+      "0": {
+        "state": "standby"
+      },
+      "1": {
+        "state": "ok"
+      }
+    }
+  },
+  "common|system|dStatus02": {
+    "title": "Сезон пользователя",
+    "values": {
+      "0": "Лето",
+      "1": "Зима"
+    },
+    "icons": {
+      "0": {
+        "icon": "sun"
+      },
+      "1": {
+        "icon": "snowflake"
+      }
+    }
+  },
+  "common|system|dStatus16": {
+    "title": "Действующий сезон",
+    "values": {
+      "0": "Лето",
+      "1": "Зима"
+    },
+    "icons": {
+      "0": {
+        "icon": "sun"
+      },
+      "1": {
+        "icon": "snowflake"
+      }
+    }
+  },
+  "common|system|dStatus19": {
+    "title": "Работа при аварии",
+    "values": {
+      "0": "Выключена",
+      "1": "Включена"
+    },
+    "icons": {
+      "0": {
+        "icon": "warning",
+        "state": "off"
+      },
+      "1": {
+        "icon": "warning",
+        "state": "alarm"
+      }
+    }
+  },
   "common|system|dStatus20": {
     "title": "Состояние системы",
-    "values": { "0": "Остановлена", "1": "Работа", "2": "Предупреждение", "3": "Авария", "4": "Работа при аварии" }
+    "values": {
+      "0": "Остановлена",
+      "1": "Работа",
+      "2": "Предупреждение",
+      "3": "Авария",
+      "4": "Работа при аварии"
+    },
+    "icons": {
+      "0": {
+        "icon": "gear",
+        "state": "off"
+      },
+      "1": {
+        "icon": "gear",
+        "state": "ok",
+        "spin": true
+      },
+      "2": {
+        "icon": "gear",
+        "state": "warn",
+        "spin": true
+      },
+      "3": {
+        "icon": "gear",
+        "state": "alarm"
+      },
+      "4": {
+        "icon": "gear",
+        "state": "alarm",
+        "spin": true
+      }
+    }
   },
-
-  "room01|sensors|dCurSetpoint02": { "title": "Уставка кондиционера K1" },
-  "room01|system|dConnect09": { "title": "Связь K1", "values": { "0": "Нет связи", "1": "Есть" } },
-  "room01|system|dErrStat21": { "title": "Не принятые команды K1" },
+  "room01|sensors|dCurSetpoint02": {
+    "title": "Уставка кондиционера K1"
+  },
+  "room01|system|dStatus06": {
+    "title": "Статус",
+    "values": {
+      "0": "Выключен",
+      "1": "Включён"
+    },
+    "icons": {
+      "0": {
+        "state": "standby"
+      },
+      "1": {
+        "state": "ok"
+      }
+    }
+  },
+  "room01|system|dMode07": {
+    "icons": {
+      "0": {
+        "icon": "mode-auto"
+      },
+      "1": {
+        "icon": "mode-heat"
+      },
+      "2": {
+        "icon": "humidity"
+      },
+      "3": {
+        "icon": "fan"
+      },
+      "4": {
+        "icon": "snowflake"
+      }
+    }
+  },
+  "room01|system|dFanSp08": {
+    "icons": {
+      "0": {
+        "icon": "fan-mode"
+      },
+      "1": {
+        "icon": "fan-speed-1"
+      },
+      "2": {
+        "icon": "fan-speed-2"
+      },
+      "3": {
+        "icon": "fan-speed"
+      }
+    }
+  },
+  "room01|system|dConnect09": {
+    "title": "Связь K1",
+    "values": {
+      "0": "Нет связи",
+      "1": "Есть"
+    }
+  },
+  "room01|system|dErrStat21": {
+    "title": "Не принятые команды K1"
+  },
   "room01|system|dStatus23": {
     "title": "Последнее изменение K1",
-    "values": { "0": "—", "1": "Пульт", "2": "Меню ПЛК", "3": "Приложение", "4": "Автоматика ПЛК" }
+    "values": {
+      "0": "—",
+      "1": "Пульт",
+      "2": "Меню ПЛК",
+      "3": "Приложение",
+      "4": "Автоматика ПЛК"
+    }
   },
-
-  "room02|sensors|dCurSetpoint01": { "title": "Уставка кондиционера K2" },
-  "room02|system|dConnect10": { "title": "Связь K2", "values": { "0": "Нет связи", "1": "Есть" } },
-  "room02|system|dErrStat22": { "title": "Не принятые команды K2" },
+  "room02|sensors|dCurSetpoint01": {
+    "title": "Уставка кондиционера K2"
+  },
+  "room02|system|dStatus03": {
+    "title": "Статус",
+    "values": {
+      "0": "Выключен",
+      "1": "Включён"
+    },
+    "icons": {
+      "0": {
+        "state": "standby"
+      },
+      "1": {
+        "state": "ok"
+      }
+    }
+  },
+  "room02|system|dMode04": {
+    "icons": {
+      "0": {
+        "icon": "mode-auto"
+      },
+      "1": {
+        "icon": "mode-heat"
+      },
+      "2": {
+        "icon": "humidity"
+      },
+      "3": {
+        "icon": "fan"
+      },
+      "4": {
+        "icon": "snowflake"
+      }
+    }
+  },
+  "room02|system|dFanSp05": {
+    "icons": {
+      "0": {
+        "icon": "fan-mode"
+      },
+      "1": {
+        "icon": "fan-speed-1"
+      },
+      "2": {
+        "icon": "fan-speed-2"
+      },
+      "3": {
+        "icon": "fan-speed"
+      }
+    }
+  },
+  "room02|system|dConnect10": {
+    "title": "Связь K2",
+    "values": {
+      "0": "Нет связи",
+      "1": "Есть"
+    }
+  },
+  "room02|system|dErrStat22": {
+    "title": "Не принятые команды K2"
+  },
   "room02|system|dStatus24": {
     "title": "Последнее изменение K2",
-    "values": { "0": "—", "1": "Пульт", "2": "Меню ПЛК", "3": "Приложение", "4": "Автоматика ПЛК" }
+    "values": {
+      "0": "—",
+      "1": "Пульт",
+      "2": "Меню ПЛК",
+      "3": "Приложение",
+      "4": "Автоматика ПЛК"
+    }
   }
 }

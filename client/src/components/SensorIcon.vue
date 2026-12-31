@@ -12,7 +12,7 @@
 <template>
   <svg
     class="sensor-svg"
-    :class="state ? `sensor-svg--${state}` : null"
+    :class="[state ? `sensor-svg--${state}` : null, { 'sensor-svg--spin': spin }]"
     :style="iconStyle"
     :width="size"
     :height="size"
@@ -46,12 +46,14 @@ export default {
     accent: { type: String, default: '' },
     // Размер: число (px) или строка с единицами ('1.5em')
     size: { type: [Number, String], default: 24 },
-    // Цвет по состоянию (классы в mainStyle.css): ok | warn | alarm | off
+    // Цвет по состоянию (классы в mainStyle.css): ok (зелёный) | standby (оранжевый) | warn | alarm | off
     state: {
       type: String,
       default: '',
-      validator: (value) => ['', 'ok', 'warn', 'alarm', 'off'].includes(value),
+      validator: (value) => ['', 'ok', 'standby', 'warn', 'alarm', 'off'].includes(value),
     },
+    // Иконка вращается (работа системы); при «уменьшении движения» в системе — нет
+    spin: { type: Boolean, default: false },
     // Подпись для скринридеров; без неё иконка считается декоративной
     title: { type: String, default: '' },
   },

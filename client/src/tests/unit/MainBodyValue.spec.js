@@ -45,3 +45,28 @@ describe('MainBodyValue', () => {
     expect(w.find('.sensor-notify-mark').exists()).toBe(true);
   });
 });
+
+describe('MainBodyValue: иконка по значению (paramLabels icons)', () => {
+  const mountReal = (props) => mount(MainBodyValue, {
+    props: { paramTitle: 'Параметр', paramKey: 'dStatus20', value: 'Работа', ...props },
+  });
+  const svg = (w) => w.find('svg.sensor-svg');
+
+  test('icon, цвет и вращение: шестерёнка «Работа» — зелёная и вращается', () => {
+    const w = mountReal({ icon: { icon: 'gear', state: 'ok', spin: true } });
+    expect(svg(w).find('use').attributes('href')).toBe('#si-gear');
+    expect(svg(w).classes()).toEqual(expect.arrayContaining(['sensor-svg--ok', 'sensor-svg--spin']));
+  });
+
+  test('только цвет — иконка по ключу; «Выключен» — оранжевая', () => {
+    const w = mountReal({ paramKey: 'dStatus06', icon: { state: 'standby' } });
+    expect(svg(w).find('use').attributes('href')).toBe('#si-pulse');
+    expect(svg(w).classes()).toContain('sensor-svg--standby');
+    expect(svg(w).classes()).not.toContain('sensor-svg--spin');
+  });
+
+  test('тревога важнее цвета по значению', () => {
+    const w = mountReal({ alarm: true, icon: { state: 'ok' } });
+    expect(svg(w).classes()).toContain('sensor-svg--alarm');
+  });
+});

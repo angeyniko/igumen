@@ -31,6 +31,7 @@
             :notificationActive="isNotificationActive(notificationIdOf(item))"
             :notificationConfigured="!!notificationItemOf(notificationIdOf(item))"
             :alarm="item.alarm"
+            :icon="item.icon"
             @content-click="selectItem(item)"
             @icon-click="openNotification(item)"
           />
@@ -49,7 +50,7 @@ import { parseMoscowDate } from '@/utils/timeUtils';
 import { COMMON_KEY, DEFAULT_TAB, TAB_KEYS, getTab } from '@/utils/mainTabs';
 import { notificationId } from '@/store/modules/notifications';
 import { climateIndex, climateUnits, optionLabel, unitSummary } from '@/utils/climate';
-import { titleKey, valueLabel, valueOptions } from '@/utils/paramTitles';
+import { titleKey, valueLabel, valueOptions, valueIcon } from '@/utils/paramTitles';
 
 // Настраивать уведомления может пользователь уровня 2 и выше (как и сервер: post/notification)
 const NOTIFICATION_EDIT_LEVEL = 2;
@@ -216,6 +217,7 @@ export default {
         climateRole: null, // роль точки (mode, fan, power…): панель показывает только этот параметр
         control: null,     // параметр из config.controls: нажатие открывает его редактирование (ControlScreen)
         alarm: false,      // тревога на плашке (сводка кондиционера: нет связи, ошибка)
+        icon: null,        // иконка по значению { icon?, state?, spin? } (paramLabels icons, сводка кондиционера)
         ...overrides,
       };
     },
@@ -390,6 +392,7 @@ export default {
             climateId: unit.id,
             climateRole: null,
             alarm: summary.tone === 'alarm',
+            icon: summary.state ? { state: summary.state } : null,
           });
         });
     },
@@ -433,6 +436,8 @@ export default {
           ? optionLabel(climate.point, value)
           : valueLabel(meta.values, value),
         options: climate?.point.options || valueOptions(meta.values),
+        // Иконка и её цвет по значению (server/paramLabels.json → icons): статус, режим, скорость, сезон…
+        icon: valueIcon(meta.icons, value),
         setValue,
         setpointKey,
         unit: this.getUnit(itemKey),

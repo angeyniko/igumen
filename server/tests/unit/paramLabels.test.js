@@ -61,3 +61,31 @@ test('образец server/paramLabels.example.json — корректный: �
   const entries = Object.keys(raw).filter((k) => !k.startsWith('_'));
   expect(Object.keys(normalize(raw))).toEqual(entries);
 });
+
+test('icons: иконка, цвет и вращение по значению; неверные поля пропускаются', () => {
+  expect(normalize({
+    'common|system|dStatus20': {
+      icons: {
+        1: { icon: 'gear', state: 'ok', spin: true },
+        0: { icon: 'gear', state: 'off', spin: 'да' },
+        2: { icon: '../x', state: 'purple' },
+        x: { icon: 'gear' },
+      },
+    },
+  })).toEqual({ 'common|system|dStatus20': { icons: { 1: { icon: 'gear', state: 'ok', spin: true }, 0: { icon: 'gear', state: 'off' } } } });
+});
+
+test('рабочий файл накладывается на образец по полям: новые поля и записи образца действуют', () => {
+  const file = path.join(dir, 'paramLabels.json');
+  const example = path.join(dir, 'example.json');
+  write(example, {
+    'common|system|dStatus16': { title: 'Действующий сезон', values: { 0: 'Лето', 1: 'Зима' }, icons: { 0: { icon: 'sun' } } },
+    'common|system|dStatus19': { title: 'Работа при аварии' },
+  });
+  write(file, { 'common|system|dStatus16': { title: 'Сезон ПЛК' }, 'room01|system|dStatus23': { title: 'Кто менял' } });
+  expect(createParamLabels({ file, example }).get()).toEqual({
+    'common|system|dStatus16': { title: 'Сезон ПЛК', values: { 0: 'Лето', 1: 'Зима' }, icons: { 0: { icon: 'sun' } } },
+    'common|system|dStatus19': { title: 'Работа при аварии' },
+    'room01|system|dStatus23': { title: 'Кто менял' },
+  });
+});

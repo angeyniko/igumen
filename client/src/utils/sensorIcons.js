@@ -44,8 +44,12 @@ export const SENSOR_ICON_BY_KEY = {
   dFanMode: 'fan-mode',
 };
 
+// Иконки значений, не привязанные к префиксу ключа: их называют подписи параметров
+// (server/paramLabels.json → icons) — режимы, скорости, сезон, состояние системы
+export const VALUE_ICONS = ['fan-speed-1', 'fan-speed-2', 'sun', 'snowflake', 'mode-auto', 'mode-heat', 'gear', 'warning', 'humidity', 'fan'];
+
 // Все имена иконок спрайта (для проверок и каталога)
-export const ICON_NAMES = [...new Set([...Object.values(SENSOR_ICON_BY_KEY), FALLBACK_ICON])];
+export const ICON_NAMES = [...new Set([...Object.values(SENSOR_ICON_BY_KEY), ...VALUE_ICONS, FALLBACK_ICON])];
 
 // Серверные ключи содержат кириллическую «С» (dСurrent): приводим к латинице
 export function normalizeSensorKey(key) {

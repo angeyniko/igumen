@@ -19,7 +19,7 @@
       @keydown.enter.prevent="$emit('icon-click')"
     >
       <div class="sensor-icon">
-        <SensorIcon :name="paramKey" :state="iconState" size="100%" />
+        <SensorIcon :name="icon?.icon || paramKey" :state="iconState" :spin="Boolean(icon?.spin)" size="100%" />
       </div>
       <!-- Для параметра настроено уведомление -->
       <span v-if="notificationConfigured" class="sensor-notify-mark" aria-hidden="true"></span>
@@ -74,6 +74,8 @@ export default {
     notificationActive: { type: Boolean, default: false },      // статус уведомления ON
     notificationConfigured: { type: Boolean, default: false },  // уведомление настроено
     alarm: { type: Boolean, default: false },                   // тревога (сводка кондиционера: нет связи, ошибка)
+    // Иконка по значению: { icon?, state?, spin? } (server/paramLabels.json → icons, сводка кондиционера)
+    icon: { type: Object, default: null },
   },
 
   emits: ['icon-click', 'content-click'],
@@ -85,12 +87,11 @@ export default {
       return getTone(this.setValue, this.value);
     },
 
-    // Тревога имеет приоритет над тоном: красная иконка при ON у пожара/протечки
+    // Тревога имеет приоритет: красная иконка при ON у пожара/протечки; затем цвет по значению (icon.state)
     iconState() {
       if (this.alarm) return 'alarm';
-      return ALARM_KEYS.includes(normalizeSensorKey(this.paramKey)) && this.value === 'ON'
-        ? 'alarm'
-        : '';
+      if (ALARM_KEYS.includes(normalizeSensorKey(this.paramKey)) && this.value === 'ON') return 'alarm';
+      return this.icon?.state || '';
     },
   },
 

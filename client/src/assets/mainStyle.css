@@ -709,6 +709,11 @@ nav a.router-link-exact-active {
 .sensor-svg--warn  { color: var(--yellow); }
 .sensor-svg--alarm { color: var(--red); }
 .sensor-svg--off   { color: var(--sensor-gray); }
+.sensor-svg--standby { color: var(--orange); }
+/* Вращение иконки (шестерёнка «Работа» в «Состоянии системы») */
+.sensor-svg--spin { animation: sensor-spin 4s linear infinite; transform-origin: 50% 50%; }
+@keyframes sensor-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sensor-svg--spin { animation: none; } }
 
 .icon-settings {
   display: flex;
