@@ -763,6 +763,9 @@ nav a.router-link-exact-active {
   /* Тон уставки (как .sensor-card): is-cool — синий, is-warm — жёлтый, равны / нет факта — светлый */
   --tone-color: var(--light_font);
 }
+/* Открыт экран уставки: окно не прокручивается, полосы прокрутки нет */
+html.is-modal-open, html.is-modal-open body { overflow: hidden; }
+
 .setpoint-screen.is-warm { --tone-color: var(--tone-warm); }
 .setpoint-screen.is-cool { --tone-color: var(--tone-cool); }
 

@@ -223,6 +223,11 @@ export default {
     setPoint(newVal) {
       this.currentValue = normalizeValue(newVal);
     },
+    // Пока экран открыт, страница под ним не прокручивается — и полоса прокрутки окна не видна
+    visible: {
+      immediate: true,
+      handler(open) { document.documentElement.classList.toggle('is-modal-open', !!open); },
+    },
   },
 
   mounted() {
@@ -231,6 +236,7 @@ export default {
 
   beforeUnmount() {
     window.removeEventListener('keydown', this.onKeydown);
+    document.documentElement.classList.remove('is-modal-open');
   },
 
   methods: {

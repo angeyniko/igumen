@@ -84,4 +84,13 @@ describe('SetpointScreen', () => {
     expect(w.emitted('close')).toHaveLength(1);
     w.unmount();
   });
+  test('пока открыт — окно не прокручивается (нет полосы прокрутки)', async () => {
+    const w = make({ setPoint: 20 });
+    expect(document.documentElement.classList).toContain('is-modal-open');
+    await w.setProps({ visible: false });
+    expect(document.documentElement.classList).not.toContain('is-modal-open');
+    await w.setProps({ visible: true });
+    w.unmount();
+    expect(document.documentElement.classList).not.toContain('is-modal-open');
+  });
 });
