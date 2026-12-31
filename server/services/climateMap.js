@@ -17,7 +17,7 @@ const ROLES = ['power', 'mode', 'fan', 'setpoint', 'temp', 'link', 'auto', 'errS
 const WRITE_ROLES = ['auto', 'power', 'mode', 'fan', 'setpoint'];
 // Подписи ролей — для сообщений об ошибках записи
 const ROLE_TITLES = {
-  power: 'Питание', mode: 'Режим', fan: 'Скорость вентилятора', setpoint: 'Уставка',
+  power: 'Статус', mode: 'Режим', fan: 'Скорость вентилятора', setpoint: 'Уставка',
   temp: 'Температура', link: 'Связь', auto: 'Автоуправление', errStatus: 'Статус ошибки', errCode: 'Код ошибки',
 };
 const UNIT_RE = /^[A-Za-z0-9_-]{1,32}$/;

@@ -62,7 +62,7 @@
           </label>
         </section>
 
-        <!-- Питание -->
+        <!-- Статус (питание) -->
         <section v-if="points.power && shows('power')" class="notification-section" data-test="climate-section-power">
           <h3>{{ titles.power }}</h3>
           <label class="notification-switch" :class="{ 'is-disabled': !can('power') }">

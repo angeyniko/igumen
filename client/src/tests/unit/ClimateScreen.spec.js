@@ -126,7 +126,7 @@ describe('ClimateScreen: ограничения', () => {
     expect($('climate-fan-1').element.disabled).toBe(true);
     expect($('climate-sp-plus').element.disabled).toBe(false);
     expect($('climate-auto-switch').element.disabled).toBe(true);
-    expect($('climate-level-hint').text()).toBe('Автоуправление, питание, режим, скорость вентилятора: изменение доступно пользователям с уровнем 3 и выше.');
+    expect($('climate-level-hint').text()).toBe('Автоуправление, статус, режим, скорость вентилятора: изменение доступно пользователям с уровнем 3 и выше.');
     await $('climate-mode-1').trigger('click');
     await flushPromises();
     expect(posts()).toEqual([]);

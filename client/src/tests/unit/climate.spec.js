@@ -131,7 +131,7 @@ describe('store/modules/climate', () => {
     expect(store.getters['climate/pendingOf'](POINTS.power)).not.toBeNull();
     jest.advanceTimersByTime(CONFIRM_TIMEOUT_MS);
     expect(store.getters['climate/pendingOf'](POINTS.power)).toBeNull();
-    expect(popup).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Питание') }));
+    expect(popup).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Статус') }));
   });
 
   test('ошибка записи (modbusWriteError) снимает ожидание; таймер не сообщает повторно', async () => {
