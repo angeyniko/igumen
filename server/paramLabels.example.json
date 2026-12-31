@@ -1,5 +1,5 @@
 {
-  "_comment": "Образец подписей параметров (docs/param-titles.md). Рабочий файл — paramLabels.json рядом: создаётся из образца при первом запуске, правится на объекте, в git его нет; накладывается на образец по полям записи. Ключ — «комната|раздел|параметр», title — название плашки, values — подписи значений, icons — иконка по значению: { icon, state: ok|standby|warn|alarm|off, spin }.",
+  "_comment": "Подписи параметров по умолчанию (docs/param-titles.md). Обновляется с программой; свои подписи — в paramLabels.json рядом (создаётся пустым, в git его нет): его поля заменяют поля записи образца. Ключ — «комната|раздел|параметр», title — название плашки, values — подписи значений, icons — иконка по значению: { icon, state: ok|standby|cold|warn|alarm|off, spin }.",
   "common|system|dStatus01": {
     "title": "Управление с ПЛК",
     "values": {
@@ -38,10 +38,12 @@
     },
     "icons": {
       "0": {
-        "icon": "sun"
+        "icon": "sun",
+        "state": "standby"
       },
       "1": {
-        "icon": "snowflake"
+        "icon": "snowflake",
+        "state": "cold"
       }
     }
   },
@@ -53,10 +55,12 @@
     },
     "icons": {
       "0": {
-        "icon": "sun"
+        "icon": "sun",
+        "state": "standby"
       },
       "1": {
-        "icon": "snowflake"
+        "icon": "snowflake",
+        "state": "cold"
       }
     }
   },
@@ -161,7 +165,7 @@
         "icon": "fan-speed-2"
       },
       "3": {
-        "icon": "fan-speed"
+        "icon": "fan-speed-3"
       }
     }
   },
@@ -234,7 +238,7 @@
         "icon": "fan-speed-2"
       },
       "3": {
-        "icon": "fan-speed"
+        "icon": "fan-speed-3"
       }
     }
   },

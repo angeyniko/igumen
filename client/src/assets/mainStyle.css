@@ -512,8 +512,8 @@ nav a.router-link-exact-active {
   transition: color 0.2s;
 }
 .sensor-icon > svg {
-  width: 58%;
-  height: 58%;
+  width: 81%;              /* было 58% — иконки в 1.4 раза крупнее (31.12.2026) */
+  height: 81%;
 }
 .sensor-card.is-cool .sensor-icon,
 .sensor-card.is-warm .sensor-icon {
@@ -710,6 +710,7 @@ nav a.router-link-exact-active {
 .sensor-svg--alarm { color: var(--red); }
 .sensor-svg--off   { color: var(--sensor-gray); }
 .sensor-svg--standby { color: var(--orange); }
+.sensor-svg--cold    { color: var(--tone-cool); }   /* зима — синяя снежинка */
 /* Вращение иконки (шестерёнка «Работа» в «Состоянии системы») */
 .sensor-svg--spin { animation: sensor-spin 4s linear infinite; transform-origin: 50% 50%; }
 @keyframes sensor-spin { to { transform: rotate(360deg); } }

@@ -46,7 +46,7 @@ export const SENSOR_ICON_BY_KEY = {
 
 // Иконки значений, не привязанные к префиксу ключа: их называют подписи параметров
 // (server/paramLabels.json → icons) — режимы, скорости, сезон, состояние системы
-export const VALUE_ICONS = ['fan-speed-1', 'fan-speed-2', 'sun', 'snowflake', 'mode-auto', 'mode-heat', 'gear', 'warning', 'humidity', 'fan'];
+export const VALUE_ICONS = ['fan-speed-1', 'fan-speed-2', 'fan-speed-3', 'sun', 'snowflake', 'mode-auto', 'mode-heat', 'gear', 'warning', 'humidity', 'fan'];
 
 // Все имена иконок спрайта (для проверок и каталога)
 export const ICON_NAMES = [...new Set([...Object.values(SENSOR_ICON_BY_KEY), ...VALUE_ICONS, FALLBACK_ICON])];

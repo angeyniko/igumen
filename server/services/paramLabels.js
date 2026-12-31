@@ -3,7 +3,8 @@
 //   server/paramLabels.json — { "<room>|<section>|<item>": { title, values: { "<значение>": "<подпись>" } } }
 //
 // Файл локальный: его правят на объекте, в git его нет (.gitignore), обновление программы его не затирает.
-// Нет файла — при первом чтении он создаётся из образца server/paramLabels.example.json.
+// Подписи по умолчанию — образец server/paramLabels.example.json (в git, обновляется с программой);
+// рабочий файл — только свои правки поверх образца. Нет файла — создаётся пустой (с подсказкой).
 // Файл перечитывается, когда изменился (по времени изменения): перезапуск сервера не нужен.
 //
 // title  — название плашки вместо стандартного по префиксу ключа (dStatus → «Статус»);
@@ -12,7 +13,7 @@
 //          уведомления и сценарии предлагают выбор из них. Для вкл/выкл ключи «1» и «0».
 // icons  — иконка плашки по значению: { "<значение>": { icon?, state?, spin? } }
 //          icon  — имя иконки спрайта (client/src/components/SensorIconSprite.vue, без «si-»);
-//          state — цвет: ok (зелёный), standby (оранжевый), warn (жёлтый), alarm (красный), off (серый);
+//          state — цвет: ok (зелёный), standby (оранжевый), cold (синий), warn (жёлтый), alarm (красный), off (серый);
 //          spin  — иконка вращается (работа системы).
 //
 // Образец — подписи по умолчанию: рабочий файл накладывается на него по полям записи (title, values,
@@ -30,7 +31,9 @@ const KEY_RE = /^[A-Za-z0-9_-]{1,64}\|(sensors|system|setpoints)\|[\p{L}\p{N}_-]
 const MAX_TITLE = 60;
 const MAX_LABEL = 40;
 const ICON_RE = /^[a-z0-9-]{1,32}$/;
-const ICON_STATES = ['ok', 'standby', 'warn', 'alarm', 'off'];
+const OWN_COMMENT = 'Свои подписи поверх образца paramLabels.example.json (docs/param-titles.md): запись '
+  + '«комната|раздел|параметр»: { title, values, icons } — указанные поля заменяют поля образца.';
+const ICON_STATES = ['ok', 'standby', 'cold', 'warn', 'alarm', 'off'];
 
 function normalizeIcons(raw) {
   const icons = {};
@@ -83,11 +86,12 @@ function normalize(raw, source = 'paramLabels.json') {
 function createParamLabels({ file = FILE, example = EXAMPLE } = {}) {
   let cache = { mtimeMs: -1, labels: {} };
 
+  // Рабочий файл — только свои правки: полная копия образца перекрыла бы его обновления (новые иконки, названия)
   function ensureFile() {
-    if (fs.existsSync(file) || !fs.existsSync(example)) return;
+    if (fs.existsSync(file)) return;
     try {
-      fs.copyFileSync(example, file);
-      logger.logInfoMessage(`[paramLabels] - подписей параметров не было: создан ${path.basename(file)} из образца`);
+      fs.writeFileSync(file, `${JSON.stringify({ _comment: OWN_COMMENT }, null, 2)}\n`);
+      logger.logInfoMessage(`[paramLabels] - создан ${path.basename(file)} для своих подписей (по умолчанию — образец)`);
     } catch (e) {
       logger.logErrorMessage(`[paramLabels] - ❌ не удалось создать ${file}: ${e.message}`);
     }

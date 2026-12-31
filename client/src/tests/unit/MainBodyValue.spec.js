@@ -75,3 +75,9 @@ test('pending — «…» после значения', () => {
   const w = mount(MainBodyValue, { props: { paramTitle: 'Сезон', value: 'Зима', pending: true }, global: { stubs: { SensorIcon: true } } });
   expect(w.find('[data-test="card-pending"]').exists()).toBe(true);
 });
+
+test('зима — синяя снежинка (state cold)', () => {
+  const w = mount(MainBodyValue, { props: { paramTitle: 'Сезон', paramKey: 'dStatus16', value: 'Зима', icon: { icon: 'snowflake', state: 'cold' } } });
+  expect(w.find('svg.sensor-svg').classes()).toContain('sensor-svg--cold');
+  expect(w.find('use').attributes('href')).toBe('#si-snowflake');
+});

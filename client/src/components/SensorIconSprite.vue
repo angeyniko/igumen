@@ -186,14 +186,19 @@
         <use href="#si-fan" transform="translate(-.5 -.5) scale(.76)" />
         <path class="si-accent" d="M14.6 22l3-8 3 8M15.8 19.2h3.6" />
       </g>
-      <!-- Скорость вентилятора: 1 и 2 деления шкалы (3 — si-fan-speed) -->
+      <!-- Скорость вентилятора на плашке кондиционера: 1, 2, 3 деления шкалы. Шкала в 1.6 раза крупнее, чем
+           у si-fan-speed (вентилятор мельче, чтобы шкала поместилась); толщина линий — как у остальных -->
       <g id="si-fan-speed-1">
-        <use href="#si-fan" transform="translate(-.5 -.5) scale(.76)" />
-        <path class="si-accent" d="M15 21.5v-2.2" />
+        <use href="#si-fan" transform="translate(-.5 -.5) scale(.6)" />
+        <path class="si-accent" d="M11.6 22v-3.6" />
       </g>
       <g id="si-fan-speed-2">
-        <use href="#si-fan" transform="translate(-.5 -.5) scale(.76)" />
-        <path class="si-accent" d="M15 21.5v-2.2M18 21.5v-5" />
+        <use href="#si-fan" transform="translate(-.5 -.5) scale(.6)" />
+        <path class="si-accent" d="M11.6 22v-3.6M16.4 22v-8" />
+      </g>
+      <g id="si-fan-speed-3">
+        <use href="#si-fan" transform="translate(-.5 -.5) scale(.6)" />
+        <path class="si-accent" d="M11.6 22v-3.6M16.4 22v-8M21.2 22v-12.8" />
       </g>
 
       <!-- ───────── СОСТОЯНИЯ ЗНАЧЕНИЙ (server/paramLabels.json → icons) ───────── -->

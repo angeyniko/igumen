@@ -18,16 +18,16 @@ afterEach(() => {
 
 const write = (file, data) => fs.writeFileSync(file, JSON.stringify(data));
 
-test('нет рабочего файла — создаётся из образца и читается', () => {
+test('нет рабочего файла — создаётся пустой (только подсказка), подписи — из образца', () => {
   const file = path.join(dir, 'paramLabels.json');
   const example = path.join(dir, 'example.json');
   write(example, { 'common|system|dStatus01': { title: 'Управление с ПЛК', values: { 0: 'Выключено', 1: 'Включено' } } });
   const labels = createParamLabels({ file, example }).get();
-  expect(fs.existsSync(file)).toBe(true);
+  expect(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')))).toEqual(['_comment']);
   expect(labels).toEqual({ 'common|system|dStatus01': { title: 'Управление с ПЛК', values: { 0: 'Выключено', 1: 'Включено' } } });
 });
 
-test('нет ни файла, ни образца — пусто', () => {
+test('нет ни файла, ни образца — файл создаётся пустой, подписей нет', () => {
   expect(createParamLabels({ file: path.join(dir, 'a.json'), example: path.join(dir, 'b.json') }).get()).toEqual({});
 });
 
@@ -69,10 +69,11 @@ test('icons: иконка, цвет и вращение по значению; �
         1: { icon: 'gear', state: 'ok', spin: true },
         0: { icon: 'gear', state: 'off', spin: 'да' },
         2: { icon: '../x', state: 'purple' },
+        3: { icon: 'snowflake', state: 'cold' },
         x: { icon: 'gear' },
       },
     },
-  })).toEqual({ 'common|system|dStatus20': { icons: { 1: { icon: 'gear', state: 'ok', spin: true }, 0: { icon: 'gear', state: 'off' } } } });
+  })).toEqual({ 'common|system|dStatus20': { icons: { 1: { icon: 'gear', state: 'ok', spin: true }, 0: { icon: 'gear', state: 'off' }, 3: { icon: 'snowflake', state: 'cold' } } } });
 });
 
 test('рабочий файл накладывается на образец по полям: новые поля и записи образца действуют', () => {
