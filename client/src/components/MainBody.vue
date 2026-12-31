@@ -343,7 +343,7 @@ export default {
       if (!sectionData || typeof sectionData !== 'object') return [];
 
       return Object.entries(sectionData)
-        .filter(([itemKey]) => !this._hiddenClimate(tab, roomKey, sectionKey, itemKey))
+        .filter(([itemKey]) => !this._hiddenClimate(tab, roomKey, room, sectionKey, itemKey))
         .map(([itemKey, itemData]) => {
           const item = this._roomItem(roomKey, room, sectionKey, itemKey, itemData, withSetpoint, now);
           // «Общие настройки»: параметр, который можно менять, — нажатие открывает его редактирование
@@ -352,12 +352,15 @@ export default {
         });
     },
 
-    // Точка кондиционера, которой на вкладке нет (tab.hideClimateRoles; '*' — ни одной)
-    _hiddenClimate(tab, roomKey, sectionKey, itemKey) {
+    // Точка кондиционера, которой на вкладке нет (tab.hideClimateRoles; '*' — ни одной).
+    // Датчик с уставкой комнаты (dTemp01 гостиной — и температура K1, и пара к sTemp01) — это датчик
+    // комнаты: он остаётся. Свой датчик кондиционера (dTemp05 спальни) — только в панели «Состояние K2».
+    _hiddenClimate(tab, roomKey, room, sectionKey, itemKey) {
       const hide = tab.hideClimateRoles;
       if (!hide?.length) return false;
       const c = this.climate[`${roomKey}|${sectionKey}|${itemKey}`];
-      return Boolean(c) && (hide.includes('*') || hide.includes(c.role));
+      if (!c || !(hide.includes('*') || hide.includes(c.role))) return false;
+      return !(tab.withSetpoint && this._resolveSetpoint(room, itemKey).setpointKey);
     },
 
     // «Состояние устройств»: плашка-сводка на каждый кондиционер комнаты («Состояние K1»).

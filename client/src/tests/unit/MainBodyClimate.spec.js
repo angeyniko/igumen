@@ -84,7 +84,7 @@ describe('MainBody: плашки кондиционера', () => {
     const groups = MainBody.methods._getRoomData.call(ctx, cfg, getTab('control'), Date.now());
     const keys = groups.find((g) => g.roomKey === 'room01').items.map((i) => i.paramKey);
     // уставка кондиционера — только в его панели («Состояние K1»), на «Панели управления» её нет
-    const sensors = Object.keys(cfg.room01.sensors).filter((k) => k !== 'dCurSetpoint02');
+    const sensors = Object.keys(cfg.room01.sensors).filter((k) => !['dCurSetpoint02', 'dTemp01'].includes(k));
     expect(keys.slice(0, sensors.length)).toEqual(sensors);
     expect(keys.slice(sensors.length)).toEqual(['dStatus06', 'dMode07', 'dFanSp08']);
     const mode = groups[0].items.find((i) => i.paramKey === 'dMode07');
@@ -136,6 +136,19 @@ describe('MainBody: плашки кондиционера', () => {
     expect(ctx.$store.dispatch).toHaveBeenCalledWith('controls/open', expect.objectContaining({
       room: 'common', section: 'system', item: 'dStatus02', level: 3,
     }));
+  });
+
+  test('«Панель управления»: свой датчик кондиционера скрыт, датчик комнаты с уставкой — остаётся', () => {
+    // гостиная: dTemp01 — температура K1 и пара к sTemp01 → плашка комнаты
+    const cfg = climateConfig();
+    cfg.room01.setpoints = { sTemp01: { value: 22, type: 'num' } };
+    let keys = MainBody.methods._getRoomData.call(ctxFor(cfg), cfg, getTab('control'), Date.now())[0].items.map((i) => i.paramKey);
+    expect(keys).toContain('dTemp01');
+    // спальня: у кондиционера свой датчик (dTemp05), уставки комнаты к нему нет → только в панели
+    const cfg2 = climateConfig();
+    keys = MainBody.methods._getRoomData.call(ctxFor(cfg2), cfg2, getTab('control'), Date.now())[0].items.map((i) => i.paramKey);
+    expect(keys).not.toContain('dTemp01');
+    expect(keys).not.toContain('dCurSetpoint02');
   });
 
   test('без config.climate на «Панели управления» — только датчики', () => {

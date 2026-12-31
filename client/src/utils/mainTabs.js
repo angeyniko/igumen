@@ -22,7 +22,7 @@ export const MAIN_TABS = [
     label: 'Панель управления',
     sections: ['sensors'],
     climateRoles: ['power', 'mode', 'fan'],
-    hideClimateRoles: ['setpoint'],
+    hideClimateRoles: ['setpoint', 'temp'],
     common: false,
     withSetpoint: true,
     emptyText: 'Нет данных для отображения',
