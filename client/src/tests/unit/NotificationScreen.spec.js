@@ -12,6 +12,11 @@ import { createStore } from 'vuex';
 import notifications from '@/store/modules/notifications';
 import paramTitles from '@/store/modules/paramTitles';
 import NotificationScreen from '@/components/NotificationScreen.vue';
+import { FEATURES } from '@/utils/features';
+
+// Остальные тесты — экран с включёнными уведомлениями
+beforeAll(() => { FEATURES.notifications = true; });
+afterAll(() => { FEATURES.notifications = false; });
 
 const ID = 'room01:sensors:dTemp01';
 const TARGET = {
@@ -47,6 +52,20 @@ async function setup({ target = TARGET, existing = null, level = 2, titles = {} 
   const close = async () => { await wrapper.find('.setpoint-close').trigger('click'); await flushPromises(); };
   return { wrapper, store, posts, close };
 }
+
+describe('NotificationScreen: уведомления скрыты (FEATURES.notifications = false)', () => {
+  beforeAll(() => { FEATURES.notifications = false; });
+  afterAll(() => { FEATURES.notifications = true; });
+
+  test('только название: переключателя и условий нет, уведомление на сервере не трогается', async () => {
+    const { wrapper, posts, close } = await setup({ existing: EXISTING, level: 3 });
+    expect(wrapper.find('[data-test="param-title"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="enabled"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('Уведомление');
+    await close();
+    expect(posts()).toEqual([]);
+  });
+});
 
 describe('NotificationScreen: новое уведомление', () => {
   test('по умолчанию OFF: условий не видно; закрытие — ничего не отправляется', async () => {

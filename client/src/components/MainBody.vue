@@ -54,6 +54,8 @@ import {
   climateIndex, climateUnits, optionLabel, unitSummary, findUnit, pointValue, isOn, canWrite, sameValue,
 } from '@/utils/climate';
 import { titleKey, valueLabel, valueOptions, valueIcon } from '@/utils/paramTitles';
+import { FEATURES } from '@/utils/features';
+import { TITLE_EDIT_LEVEL } from '@/store/modules/paramTitles';
 
 // Настраивать уведомления может пользователь уровня 2 и выше (как и сервер: post/notification)
 const NOTIFICATION_EDIT_LEVEL = 2;
@@ -165,6 +167,13 @@ export default {
 
     // Нажатие на иконку плашки — экран уведомления параметра
     openNotification(item) {
+      // Уведомления пока скрыты: иконка открывает только переименование параметра (уровень 3+)
+      if (!FEATURES.notifications) {
+        if (this.level < TITLE_EDIT_LEVEL) return;
+        this.clearSelection();
+        this.$store.dispatch('notifications/openEditor', this._editorTarget(item));
+        return;
+      }
       if (this.level < NOTIFICATION_EDIT_LEVEL) {
         this.$store.dispatch('popup/show', {
           message: 'Настройка уведомлений доступна пользователям с уровнем доступа 2 и выше.',
@@ -179,7 +188,11 @@ export default {
         return;
       }
       this.clearSelection();
-      this.$store.dispatch('notifications/openEditor', {
+      this.$store.dispatch('notifications/openEditor', this._editorTarget(item));
+    },
+
+    _editorTarget(item) {
+      return {
         id: this.notificationIdOf(item),
         room: item.roomKey,
         section: item.section,
@@ -190,7 +203,7 @@ export default {
         unit: item.unit || '',
         value: item.value,
         options: item.options,
-      });
+      };
     },
 
     // Уникальный идентификатор карточки (для key и сравнения выбора)

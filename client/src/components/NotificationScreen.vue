@@ -12,7 +12,8 @@
      Название параметра (уровень 3+): своё вместо стандартного — для всех пользователей объекта
      (плашки, сценарии, уведомления); пусто — стандартное. Сохраняется при закрытии
      отдельно от уведомления (paramTitles/save, server/docs/param-titles.md).
-     Формат — server/docs/notifications.md. -->
+     Формат — server/docs/notifications.md.
+     Пока FEATURES.notifications выключен (utils/features.js), на экране только название параметра. -->
 <template>
   <Teleport to="body">
     <div
@@ -47,6 +48,7 @@
           <p class="notification-hint">Пусто — стандартное «{{ defaultTitle }}». Новое название увидят все пользователи объекта: плашки, сценарии, уведомления.</p>
         </section>
 
+        <template v-if="notificationsOn">
         <label class="notification-switch">
           <input v-model="form.enabled" type="checkbox" data-test="enabled" />
           <span class="notification-switch-track" aria-hidden="true"></span>
@@ -124,6 +126,7 @@
             <p class="notification-hint">Не задано — только стандартный текст «{{ target.roomTitle }} · {{ target.title }}: значение».</p>
           </section>
         </template>
+        </template>
 
         <p v-if="error" class="notification-error" role="alert">{{ error }}</p>
       </div>
@@ -139,6 +142,7 @@ import AlertConditions from './AlertConditions.vue';
 import { TITLE_EDIT_LEVEL } from '@/store/modules/paramTitles';
 import logger from '@/store/modules/logger.js';
 import { optionLabel } from '@/utils/climate';
+import { FEATURES } from '@/utils/features';
 
 // Значение с плашки: число или 'ON'/'OFF'
 const asBool = (v) => (v === true || v === 'ON' ? true : v === false || v === 'OFF' ? false : null);
@@ -169,6 +173,10 @@ export default {
     ...mapGetters('config', ['labelOf']),
     ...mapGetters(['level']),
 
+    // Настройка уведомлений пока скрыта (utils/features.js) — экран только для названия
+    notificationsOn() {
+      return FEATURES.notifications;
+    },
     canRename() {
       return (this.level || 0) >= TITLE_EDIT_LEVEL;
     },
@@ -290,7 +298,9 @@ export default {
       let request = null;
       const newTitle = this.titleForm.trim();
       const titleChanged = this.canRename && newTitle !== this.titleInitial;
-      if (this.form.enabled) {
+      if (!this.notificationsOn) {
+        // уведомления не показаны — на сервере их не меняем
+      } else if (this.form.enabled) {
         this.error = this.validate();
         if (this.error) return;
         const changed = titleChanged || JSON.stringify(this.form) !== JSON.stringify(this.initial);

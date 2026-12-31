@@ -7,6 +7,7 @@ jest.mock('@/store/modules/logger', () => ({
 }));
 
 import MainBody from '@/components/MainBody.vue';
+import { FEATURES } from '@/utils/features';
 
 const ITEM = {
   roomKey: 'room01', section: 'sensors', paramKey: 'dTemp01', roomGroup: 'Гостиная', roomTitle: 'Комната-room01',
@@ -20,12 +21,30 @@ function call(level, item = ITEM) {
     $store: { dispatch },
     clearSelection: jest.fn(),
     notificationIdOf: MainBody.methods.notificationIdOf,
+    _editorTarget: MainBody.methods._editorTarget,
   };
   MainBody.methods.openNotification.call(ctx, item);
   return dispatch;
 }
 
+describe('MainBody: уведомления скрыты (FEATURES.notifications = false) — только название', () => {
+  test('по умолчанию уведомления выключены', () => {
+    expect(FEATURES.notifications).toBe(false);
+  });
+
+  test('уровень ниже 3 — ничего не открывается и сообщений нет', () => {
+    expect(call(2)).not.toHaveBeenCalled();
+  });
+
+  test('уровень 3 — экран названия открывается, даже без значения параметра', () => {
+    expect(call(3, { ...ITEM, value: null })).toHaveBeenCalledWith('notifications/openEditor', expect.objectContaining({ item: 'dTemp01' }));
+  });
+});
+
 describe('MainBody: открытие уведомления', () => {
+  beforeAll(() => { FEATURES.notifications = true; });
+  afterAll(() => { FEATURES.notifications = false; });
+
   test('уровень 1 — только сообщение, экран не открывается', () => {
     const dispatch = call(1);
     expect(dispatch).toHaveBeenCalledWith('popup/show', expect.objectContaining({ type: 'info' }));
